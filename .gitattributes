@@ -2,8 +2,8 @@
 *.ico binary
 *.png binary
 *.cpp text eol=lf
-*.qml text eol=lf
+*.qml text=auto
 *.h text eol=lf
-*.py text eol=lf
+*.py text=auto
 *.ps1 text eol=lf
 *.md text eol=lf

@@ -1,0 +1,236 @@
+import QtQuick
+import QtQuick.Window
+import Carmenta 1.0
+
+Window {
+    id: win
+    title:"Carmenta";color:"#101216"
+    minimumWidth:640;minimumHeight:400
+    property string panel:""
+    property bool gridOpen:panel==="browser"
+    property bool reduced:player.reduced||player.systemReduced
+    property bool playing:player.phase===2
+    property bool full:visibility===Window.FullScreen
+    property bool wasMax:false
+    property bool wide:width>=790
+    property bool controls:true
+    property bool loading:false
+    onPanelChanged:if(panel==="browser")player.prepare()
+    function placeCaptions(){
+        if(player.hasMedia)player.subtitleOffset(controls?Math.ceil(9000/Math.max(400,height)):0)
+    }
+    onControlsChanged:placeCaptions()
+    onHeightChanged:if(player.hasMedia)captionTimer.restart()
+    Timer {id:captionTimer;interval:90;onTriggered:win.placeCaptions()}
+    property var hintOwner:null
+    property alias browser:browser
+    property alias queuePanel:qpanel
+    property bool queueGrid:false
+    function queueView(useGrid){
+        if(qpanel.dragging || queueGrid===useGrid)return
+        queueGrid=useGrid; qpanel.forceActiveFocus();Qt.callLater(qpanel.locate)
+    }
+    property alias bar:bar
+    function open(which){
+        panel=panel===which?"":which
+        hint.visible=false
+        if(panel==="browser") {browser.subMode=false;browser.forceActiveFocus()}
+        else if(panel==="queue") {qpanel.forceActiveFocus();Qt.callLater(qpanel.locate)}
+        else base.forceActiveFocus()
+        awake()
+    }
+    function closePane(){panel="";base.forceActiveFocus();awake()}
+    function awake(){controls=true;fadeTimer.restart()}
+    function showHint(w,t){
+        if(!w.visible)return
+        let p=w.mapToItem(base,w.width/2,0)
+        hintOwner=w;hintText.text=t
+        hint.x=Math.max(8,Math.min(width-hint.width-8,p.x-hint.width/2))
+        hint.y=p.y>=46?p.y-hint.height-7:p.y+w.height+7
+        hint.visible=true
+    }
+    function hideHint(w){if(hintOwner===w){hint.visible=false;hintOwner=null}}
+    function toast(text){toastText.text=text;toastTimer.restart()}
+    function fullscreen(){
+        if(full){if(wasMax)showMaximized();else showNormal()}
+        else {wasMax=visibility===Window.Maximized;showFullScreen()}
+        awake()
+    }
+    function stamp(v) {
+        let s=Math.max(0,Math.floor(v)),h=Math.floor(s/3600)
+        function pad(k){return (k<10?"0":"")+k}
+        return (h?h+":":"")+pad(Math.floor(s/60)%60)+":"+pad(s%60)
+    }
+    function toggle(){if(player.hasMedia)player.toggle();else if(library.queueCount)library.playRow(0);else open("browser")}
+    function handle(e) {
+        awake()
+        let ctrl=(e.modifiers & Qt.ControlModifier)!==0
+        let step=(e.modifiers & Qt.ShiftModifier)?1:5
+        if(e.key===Qt.Key_Escape) {
+            if(bar.dragging)bar.cancelDrag()
+            else if(panel)closePane()
+            else if(full)fullscreen()
+            else return
+        } else if(e.key===Qt.Key_PageUp||(ctrl&&e.key===Qt.Key_Left))library.step(-1)
+        else if(e.key===Qt.Key_PageDown||(ctrl&&e.key===Qt.Key_Right))library.step(1)
+        else if(e.key===Qt.Key_Space){if(!e.isAutoRepeat)toggle()}
+        else if(e.key===Qt.Key_Left)player.seek(player.position-step)
+        else if(e.key===Qt.Key_Right)player.seek(player.position+step)
+        else if(e.key===Qt.Key_Up||e.key===Qt.Key_Down){player.volume+=e.key===Qt.Key_Up?5:-5;toast("音量  "+player.volume+"%")}
+        else if(e.key===Qt.Key_M){player.muted=!player.muted;toast(player.muted?"已静音":"已恢复声音")}
+        else if(e.key===Qt.Key_F)fullscreen()
+        else if(e.key===Qt.Key_Q)open("queue")
+        else if(e.key===Qt.Key_O||e.key===Qt.Key_B)open("browser")
+        else if(e.key===Qt.Key_F1)open("keys")
+        else return
+        e.accepted=true
+    }
+    onPlayingChanged: awake()
+    onActiveChanged:if(active)player.systemMotion()
+    onVisibilityChanged:{if(win.visibility===Window.Minimized){fadeTimer.stop();toastTimer.stop();hint.visible=false}else awake()}
+    Timer {id:fadeTimer;interval:2050;onTriggered:if(win.playing&&!win.panel&&!bar.hot)win.controls=false}
+    Timer {id:loadingTimer;interval:105;onTriggered:win.loading=player.phase===1}
+    Timer {id:toastTimer;interval:1850}
+    Connections {
+        target:player
+        function onStatus(){if(player.phase!==1){win.loading=false;loadingTimer.stop()}}
+        function onActivating(){if(bar.dragging)bar.cancelDrag();win.loading=false;loadingTimer.restart();win.awake();win.placeCaptions()}
+        function onNotice(message){win.toast(message)}
+    }
+    Connections {
+        target:library
+        function onPlay(){if(win.panel==="browser")win.closePane()}
+        function onNotice(text){win.toast(text)}
+    }
+    Item {
+        id:base;anchors.fill:parent;focus:true
+        Keys.onPressed:e=>win.handle(e)
+        VideoSurface {id:video;objectName:"video";visible:player.prepared; width:player.hasMedia?base.width:2;height:player.hasMedia?base.height:2}
+        Rectangle {anchors.fill:parent;visible:!player.visibleFrame;color:player.hasMedia?"#08090b":"#101216"}
+        MouseArea {
+            anchors.fill:parent;acceptedButtons:Qt.LeftButton;cursorShape:win.controls?Qt.ArrowCursor:Qt.BlankCursor
+            onPressed:win.awake()
+            onDoubleClicked:{click.stop();win.fullscreen()}
+            onClicked:if(player.visibleFrame)click.restart()
+            Timer{id:click;interval:230;onTriggered:player.toggle()}
+        }
+        HoverHandler {id:track;blocking:false;onPointChanged:win.awake()}
+        Item {
+            anchors.centerIn:parent;visible:!player.hasMedia&&!player.fault
+            width:300;height:210
+            Spring {id:brandHover;target:openBtn.pressed ? -1 : openBtn.hot ? 1 : 0;reduced:win.reduced}
+            Glyph {id:brand;shape:"carmenta";anchors.horizontalCenter:parent.horizontalCenter;width:86;height:86;y:0
+                transform:Scale { origin.x:43;origin.y:82;xScale:win.reduced?1:1-.018*brandHover.value;yScale:win.reduced?1:1+.042*brandHover.value}}
+            Text {anchors.horizontalCenter:parent.horizontalCenter;y:93;text:"Carmenta";font.family:"Segoe UI";font.weight:Font.DemiBold
+                font.pixelSize:31;font.letterSpacing:-.9;color:"#f2f5f7"}
+            JBtn {id:openBtn;anchors.horizontalCenter:parent.horizontalCenter;y:162;icon:"folder";label:"浏览文件夹";size:21;typeSize:15
+                width:174;height:46;rounding:15;accent:true;tip:"浏览文件夹与本地磁盘  B";onClicked:win.open("browser")}
+        }
+        Column {
+            anchors.centerIn:parent;spacing:18;visible:player.phase===4||player.phase===5
+            Text {anchors.horizontalCenter:parent.horizontalCenter;font.pixelSize:17;color:"#e1e6eb";text:player.fault||"播放结束"}
+            Row {anchors.horizontalCenter:parent.horizontalCenter;spacing:10
+                JBtn {accent:true;icon:"refresh";label:player.fault?"重试":"重播";onClicked:player.retry()}
+                JBtn {paint:true;icon:"next";label:"下一项";enabled:library.canNext;onClicked:library.step(1)}
+            }
+        }
+        Text {anchors.centerIn:parent;visible:win.loading;text:"正在打开…";color:"#a3abb5";font.pixelSize:14}
+        Spring {id:presence;target:win.controls||!win.playing?1:0;kind:3;reduced:win.reduced}
+        Item {
+            anchors.fill:parent;opacity:presence.value;visible:opacity>.001;enabled:win.controls||!win.playing
+            Rectangle {anchors.top:parent.top;width:parent.width;height:105;visible:player.visibleFrame
+                gradient: Gradient{ GradientStop{position:0;color:"#ac000000"} GradientStop{position:1;color:"transparent"}}}
+            Row {x:18;y:14;spacing:8
+                JBtn {icon:"folder";size:20;tip:"浏览文件夹  B";visible:player.hasMedia;onClicked:win.open("browser")}
+                Text {height:36;width:win.width-240;verticalAlignment:Text.AlignVCenter;visible:player.hasMedia
+                    text:player.name;color:"#f7f9f9";font.pixelSize:14;font.weight:Font.Medium;elide:Text.ElideMiddle;textFormat:Text.PlainText}
+            }
+            Row {anchors.right:parent.right;anchors.rightMargin:20;y:14;spacing:5
+                JBtn {icon:"keys";size:21;tip:"快捷键  F1";onClicked:win.open("keys")}
+                JBtn {icon:"settings";size:20;tip:"设置";onClicked:win.open("settings")}
+            }
+            Rectangle {
+                height:142;width:parent.width;anchors.bottom:parent.bottom;visible:player.hasMedia
+                gradient:Gradient{ GradientStop{position:0;color:"transparent"} GradientStop{position:1;color:"#df050608"}}
+            }
+            Item {
+                id:deck;width:parent.width;height:96;anchors.bottom:parent.bottom
+                transform:Translate {y:win.reduced?0:12*(1-presence.value)}
+                SliderBar {
+                    id:bar;x:26;y:0;width:parent.width-52;timeline:true;enabled:player.visibleFrame&&player.duration>0
+                    visible:player.hasMedia
+                    value:player.duration?player.position/player.duration:0
+                    onScrubStarted:{win.awake();player.beginScrub()}
+                    onScrubCancelled:player.cancelScrub()
+                    onChange:(f,done)=>{win.awake();if(done)player.endScrub(f*player.duration)}
+                    Rectangle {visible:bar.hot&&bar.enabled;y:-20;width:67;height:26;radius:8;color:"#ee202328"
+                        x:Math.max(0,Math.min(parent.width-width,bar.hoverValue*bar.width-width/2))
+                        Text {anchors.centerIn:parent;color:"white";font.pixelSize:12;text:win.stamp(bar.hoverValue*player.duration)}}
+                }
+                Row {x:win.wide?19:11;y:38;spacing:win.wide?5:1
+                    JBtn {icon:player.muted||!player.volume?"muted":"volume";tip:"静音  M";size:21;onClicked:player.muted=!player.muted}
+                    SliderBar {width:win.wide?85:52;value:player.muted?0:player.volume/100
+                        onChange:(f,done)=>{player.volume=Math.round(f*100);win.awake()}}
+                    Item {width:win.wide?11:3;height:1}
+                    Text {visible:player.hasMedia;anchors.verticalCenter:parent.verticalCenter;font.family:"Consolas";font.pixelSize:win.wide?14:12
+                        text:win.stamp(bar.fraction*player.duration)+(win.wide?"  /  ":"/")+win.stamp(player.duration);color:"#eef1f3"}
+                }
+                Row {
+                    anchors.horizontalCenter:parent.horizontalCenter;y:31;spacing:win.wide?16:6
+                    JBtn {anchors.verticalCenter:parent.verticalCenter;icon:"prev";size:23;tip:"上一项  PageUp";enabled:library.canPrevious;onClicked:library.step(-1)}
+                    JBtn {id:playButton;width:48;height:48;rounding:24;accent:true;size:24;icon:"play";morph:playMorph.value
+                        tip:win.playing?"暂停  Space":"播放  Space";onClicked:win.toggle()
+                        Spring{id:playMorph;target:win.playing?1:0;reduced:win.reduced}}
+                    JBtn {anchors.verticalCenter:parent.verticalCenter;icon:"next";size:23;tip:"下一项  PageDown";enabled:library.canNext;onClicked:library.step(1)}
+                }
+                Row {anchors.right:parent.right;anchors.rightMargin:win.wide?20:12;y:38;spacing:win.wide?8:1
+                    JBtn {label:player.speed+"×";width:56;tip:"播放速度";onClicked:win.open("speed")}
+                    JBtn {icon:"track";size:21;tip:"音轨和字幕";onClicked:win.open("tracks")}
+                    JBtn {icon:"queue";size:22;tip:"播放队列  Q";onClicked:win.open("queue")}
+                    JBtn {icon:win.full?"shrink":"expand";size:22;tip:"全屏  F";onClicked:win.fullscreen()}
+                }
+            }
+        }
+        Pane {
+            id:finder;open:win.gridOpen;fromLeft:true;sheetWidth:Math.min(720,Math.max(490,win.width*.62));onDismiss:win.closePane()
+            Browser {id:browser;anchors.fill:parent;onDismiss:win.closePane();onToast:message=>win.toast(message)}
+        }
+        Pane {
+            open:win.panel==="queue";onDismiss:win.closePane();sheetWidth:win.queueGrid?Math.min(940,Math.max(574,win.width*.71)):416
+            Text {x:21;y:18;text:"播放队列";color:"#f5f6f8";font.weight:Font.DemiBold;font.pixelSize:19}
+            Text {x:111;y:24;text:library.queueCount;color:"#a3abb5";font.pixelSize:13}
+            Rectangle {
+                x:parent.width-185;y:10;width:82;height:40;radius:12;color:"#101216"
+                Row {x:2;y:2;spacing:6
+                    JBtn {icon:"list";tip:"列表视图";selected:!win.queueGrid;enabled:!qpanel.dragging;onClicked:win.queueView(false)}
+                    JBtn {icon:"grid";tip:"方格视图";selected:win.queueGrid;enabled:!qpanel.dragging;onClicked:win.queueView(true)}
+                }
+            }
+            JBtn {x:parent.width-91;y:12;icon:"locate";tip:"定位当前项";enabled:library.current>=0;onClicked:qpanel.locate()}
+            JBtn {x:parent.width-51;y:12;icon:"close";tip:"关闭  Esc";onClicked:win.closePane()}
+            SortBar {x:13;y:57;queue:true}
+            Row {anchors.right:parent.right;anchors.rightMargin:14;y:57;spacing:5
+                JBtn {icon:"shuffle";tip:"打乱队列顺序";enabled:library.queueCount>1;onClicked:{library.shuffle();win.toast("已请求随机排序")}}
+                JBtn {icon:library.loop===2?"single":"repeat";selected:library.loop!==0;tip:["不循环","列表循环","单曲循环"][library.loop]
+                    onClicked:{library.loop=(library.loop+1)%3;win.toast(["不循环","列表循环","单曲循环"][library.loop])}}
+                JBtn {icon:"clear";tip:"清空队列，当前视频继续播放";enabled:library.queueCount>0;onClicked:library.clear()}
+            }
+            QueuePanel {id:qpanel;grid:win.queueGrid;x:8;y:102;width:parent.width-16;height:parent.height-y-12}
+        }
+        Pane {
+            open:["tracks","keys","settings","speed"].includes(win.panel);onDismiss:win.closePane()
+            id:prefSheet;property string page:"settings"
+            Connections {target:win;function onPanelChanged(){if(["keys","speed","tracks","settings"].includes(win.panel))prefSheet.page=win.panel}}
+            Preferences {anchors.fill:parent;page:prefSheet.page;onDismiss:win.closePane()
+                onPickSub:{win.open("browser");browser.subMode=true}
+                onNavigate:page=>win.panel=page}
+        }
+        Spring {id:puff;target:toastTimer.running?1:0;kind:3;reduced:win.reduced}
+        Rectangle {anchors.horizontalCenter:parent.horizontalCenter;y:player.visibleFrame?66:win.height-145;width:toastText.width+32;height:40;radius:13;color:"#f0272b31"
+            visible:opacity>.003;opacity:puff.value;transform:Translate{y:win.reduced?0:(1-puff.value)*12}
+            Text {id:toastText;anchors.centerIn:parent;color:"#f5f7f8";font.pixelSize:13}}
+        Rectangle {id:hint;visible:false;radius:7;color:"#f032363d";width:hintText.width+20;height:29
+            Text {id:hintText;anchors.centerIn:parent;color:"white";font.pixelSize:12}}
+    }
+    Loader {active:!!probe.mode;source:active?"Scenario.qml":"";onLoaded:item.run(win)}
+}

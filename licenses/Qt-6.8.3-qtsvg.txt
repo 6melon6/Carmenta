@@ -1,0 +1,11 @@
+Component copyright notices from qtsvg-6.8.3.spdx.json (SPDX package data, CC0-1.0).
+See adjacent license texts. The upstream manifest also lists optional components.
+
+Copyright (C) The Qt Company Ltd. and other contributors.
+
+------------------------------------------------------------------------
+Svg_Attribution_xsvg  unknown
+
+HPND-sell-variant
+Copyright 2002 USC/Information Sciences Institute
+NOASSERTION

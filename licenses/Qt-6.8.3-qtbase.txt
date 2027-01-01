@@ -1,0 +1,437 @@
+Component copyright notices from qtbase-6.8.3.spdx.json (SPDX package data, CC0-1.0).
+See adjacent license texts. The upstream manifest also lists optional components.
+
+Copyright (C) The Qt Company Ltd. and other contributors.
+
+------------------------------------------------------------------------
+EntryPointPrivate  6.8.3
+
+LicenseRef-Qt-Commercial OR BSD-3-Clause
+Copyright (C) The Qt Company Ltd. and other contributors.
+git://code.qt.io/qt/qtbase.git@c07c2d5a527a644d36e7853d55132ae38921682f
+
+------------------------------------------------------------------------
+BundledPcre2_Attribution_pcre2-sljit  10.45
+
+BSD-2-Clause
+Copyright (c) 2009-2024 Zoltan Herczeg
+https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.45/pcre2-10.45.tar.bz2
+
+------------------------------------------------------------------------
+BundledPcre2  10.45
+
+LicenseRef-BSD-3-Clause-with-PCRE2-Binary-Like-Packages-Exception
+Copyright (c) 1997-2024 University of Cambridge
+Copyright (c) 2010-2024 Zoltan Herczeg
+https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.45/pcre2-10.45.tar.bz2
+
+------------------------------------------------------------------------
+BundledZLIB  1.3.1
+
+Zlib
+(C) 1995-2024 Jean-loup Gailly and Mark Adler
+https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
+
+------------------------------------------------------------------------
+Core_Attribution_unicode-character-database  34
+
+Unicode-3.0
+Copyright (C) 1991-2022 Unicode, Inc.
+https://www.unicode.org/ucd/
+
+------------------------------------------------------------------------
+Core_Attribution_unicode-cldr  v46.1
+
+Unicode-3.0
+Copyright (C) 2004-2023 Unicode, Inc.
+https://cldr.unicode.org/
+
+------------------------------------------------------------------------
+Core_Attribution_siphash  unknown
+
+CC0-1.0
+Copyright (C) 2012-2014 Jean-Philippe Aumasson
+Copyright (C) 2012-2014 Daniel J. Bernstein <djb@cr.yp.to>
+Copyright (C) 2016 Intel Corporation
+https://raw.githubusercontent.com/veorq/SipHash/adcbf09b1684a718f594faa650ffc56bacdb0777/siphash24.c
+
+------------------------------------------------------------------------
+Core_Attribution_blake2  ed1974ea83433eba7b2d95c5dcd9ac33cb847913
+
+CC0-1.0 OR Apache-2.0
+Copyright 2012, Samuel Neves <sneves@dei.uc.pt>
+https://github.com/BLAKE2/BLAKE2/tree/ed1974ea83433eba7b2d95c5dcd9ac33cb847913
+
+------------------------------------------------------------------------
+Core_Attribution_md4  unknown
+
+CC0-1.0
+Written by Alexander Peslyak - better known as Solar Designer <solar@openwall.com> - in 2001, and placed in the public domain. There's absolutely no warranty.
+NOASSERTION
+
+------------------------------------------------------------------------
+Core_Attribution_md5  unknown
+
+CC0-1.0
+Written by Colin Plumb in 1993, no copyright is claimed. Ian Jackson <ian@chiark.greenend.org.uk>.
+NOASSERTION
+
+------------------------------------------------------------------------
+Core_Attribution_sha1  unknown
+
+LicenseRef-SHA1-Public-Domain
+Copyright (C) Dominik Reichl <dominik.reichl@t-online.de>
+Copyright (C) 2016 The Qt Company Ltd
+http://www.dominik-reichl.de/projects/csha1/
+
+------------------------------------------------------------------------
+Core_Attribution_sha3_endian  4b9e13ead2c5b5e41ca27c65de4dd69ae0bac228
+
+BSD-2-Clause
+Copyright (c) 1998-2013, Brian Gladman, Worcester, UK. All rights reserved.
+NOASSERTION
+
+------------------------------------------------------------------------
+Core_Attribution_sha3_keccak  3.2
+
+CC0-1.0
+Guido Bertoni, Joan Daemen, Michaël Peeters and Gilles Van Assche.
+To the extent possible under law, the implementers have waived all copyright
+and related or neighboring rights to the source code in this file.
+NOASSERTION
+
+------------------------------------------------------------------------
+Core_Attribution_rfc6234  unknown
+
+BSD-3-Clause
+Copyright (c) 2011 IETF Trust and the persons identified as authors of the code.
+NOASSERTION
+
+------------------------------------------------------------------------
+Core_Attribution_tinycbor  0.6.1
+
+MIT
+Copyright (C) 2015-2021 Intel Corporation
+https://github.com/intel/tinycbor/archive/v0.6.1/tinycbor-0.6.1.tar.gz
+
+------------------------------------------------------------------------
+Core_Attribution_doubleconversion  3.3.0
+
+BSD-3-Clause
+Copyright 2006-2012, the V8 project authors
+https://github.com/google/double-conversion/releases/tag/v3.3.0
+
+------------------------------------------------------------------------
+Core_Attribution_easing  unknown
+
+BSD-3-Clause
+Copyright (c) 2001 Robert Penner
+http://robertpenner.com/easing/
+
+------------------------------------------------------------------------
+Core_Attribution_tika-mimetypes  5101bc7fb090ed7deffe56837d7633c9485a1e5d
+
+Apache-2.0
+Copyright 2024 The Apache Software Foundation
+https://github.com/apache/tika/blob/5101bc7fb090ed7deffe56837d7633c9485a1e5d/tika-core/src/main/resources/org/apache/tika/mime/tika-mimetypes.xml
+
+------------------------------------------------------------------------
+BundledLibpng  1.6.47
+
+Libpng AND libpng-2.0
+Copyright (c) 1995-2025 The PNG Reference Library Authors
+Copyright (c) 2000-2025 Cosmin Truta
+Copyright (c) 1998-2018 Glenn Randers-Pehrson
+Copyright (c) 1996-1997 Andreas Dilger
+Copyright (c) 1995-1996 Guy Eric Schalnat, Group 42, Inc.
+Copyright (c) 2000-2017 Simon-Pierre Cadieux
+Copyright (c) 2000-2017 Eric S. Raymond
+Copyright (c) 2000-2017 Mans Rullgard
+Copyright (c) 2000-2017 Gilles Vollant
+Copyright (c) 2000-2017 James Yu
+Copyright (c) 2000-2017 Mandar Sahastrabuddhe
+Copyright (c) 1998-2000 Tom Lane
+Copyright (c) 1998-2000 Willem van Schaik
+Copyright (c) 1996-1997 John Bowler
+Copyright (c) 1996-1997 Kevin Bracey
+Copyright (c) 1996-1997 Sam Bushell
+Copyright (c) 1996-1997 Magnus Holmgren
+Copyright (c) 1996-1997 Greg Roelofs
+Copyright (c) 1996-1997 Tom Tanner
+Copyright (c) 1995-1996 Dave Martindale
+Copyright (c) 1995-1996 Paul Schmidt
+Copyright (c) 1995-1996 Tim Wegner
+https://download.sourceforge.net/libpng/libpng-1.6.47.tar.xz
+
+------------------------------------------------------------------------
+BundledLibjpeg16bits  3.1.0
+
+IJG AND BSD-3-Clause
+Copyright (C) 2009-2024 D. R. Commander
+Copyright (C) 2015, 2020 Google, Inc.
+Copyright (C) 2019-2020 Arm Limited
+Copyright (C) 2015-2016, 2018 Matthieu Darbois
+Copyright (C) 2011-2016 Siarhei Siamashka
+Copyright (C) 2015 Intel Corporation
+Copyright (C) 2013-2014 Linaro Limited
+Copyright (C) 2013-2014 MIPS Technologies, Inc.
+Copyright (C) 2009, 2012 Pierre Ossman for Cendio AB
+Copyright (C) 2009-2011 Nokia Corporation and/or its subsidiary(-ies)
+Copyright (C) 1999-2006 MIYASAKA Masaru
+Copyright (C) 1999 Ken Murchison
+Copyright (C) 1991-2020 Thomas G. Lane, Guido Vollbeding
+
+https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.1.0/libjpeg-turbo-3.1.0.tar.gz
+
+------------------------------------------------------------------------
+BundledLibjpeg12bits  3.1.0
+
+IJG AND BSD-3-Clause
+Copyright (C) 2009-2024 D. R. Commander
+Copyright (C) 2015, 2020 Google, Inc.
+Copyright (C) 2019-2020 Arm Limited
+Copyright (C) 2015-2016, 2018 Matthieu Darbois
+Copyright (C) 2011-2016 Siarhei Siamashka
+Copyright (C) 2015 Intel Corporation
+Copyright (C) 2013-2014 Linaro Limited
+Copyright (C) 2013-2014 MIPS Technologies, Inc.
+Copyright (C) 2009, 2012 Pierre Ossman for Cendio AB
+Copyright (C) 2009-2011 Nokia Corporation and/or its subsidiary(-ies)
+Copyright (C) 1999-2006 MIYASAKA Masaru
+Copyright (C) 1999 Ken Murchison
+Copyright (C) 1991-2020 Thomas G. Lane, Guido Vollbeding
+
+https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.1.0/libjpeg-turbo-3.1.0.tar.gz
+
+------------------------------------------------------------------------
+BundledLibjpeg  3.1.0
+
+IJG AND BSD-3-Clause
+Copyright (C) 2009-2024 D. R. Commander
+Copyright (C) 2015, 2020 Google, Inc.
+Copyright (C) 2019-2020 Arm Limited
+Copyright (C) 2015-2016, 2018 Matthieu Darbois
+Copyright (C) 2011-2016 Siarhei Siamashka
+Copyright (C) 2015 Intel Corporation
+Copyright (C) 2013-2014 Linaro Limited
+Copyright (C) 2013-2014 MIPS Technologies, Inc.
+Copyright (C) 2009, 2012 Pierre Ossman for Cendio AB
+Copyright (C) 2009-2011 Nokia Corporation and/or its subsidiary(-ies)
+Copyright (C) 1999-2006 MIYASAKA Masaru
+Copyright (C) 1999 Ken Murchison
+Copyright (C) 1991-2020 Thomas G. Lane, Guido Vollbeding
+
+https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.1.0/libjpeg-turbo-3.1.0.tar.gz
+
+------------------------------------------------------------------------
+BundledFreetype_Attribution_freetype-zlib  2.13.3
+
+Zlib
+Copyright (C) 1995-2023 Jean-loup Gailly and Mark Adler
+https://download.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.gz
+
+------------------------------------------------------------------------
+BundledFreetype_Attribution_freetype-bdf  2.13.3
+
+MIT
+Copyright (c) 2000 Computing Research Labs, New Mexico State University
+Copyright (c) 2001-2014 Francesco Zappa Nardelli
+https://download.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.gz
+
+------------------------------------------------------------------------
+BundledFreetype_Attribution_freetype-pcf  2.13.3
+
+MIT AND MIT-open-group
+Copyright (c) 2001, 2012 David Turner, Robert Wilhelm, and Werner Lemberg
+Copyright (c) 2000-2014 Francesco Zappa Nardelli
+Copyright (c) 1990, 1994, 1998 The Open Group
+https://download.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.gz
+
+------------------------------------------------------------------------
+BundledFreetype  2.13.3
+
+FTL OR GPL-2.0-only
+Copyright (c) 2007-2014 Adobe Systems Incorporated
+Copyright (c) 2004-2024 Albert Chin-A-Young
+Copyright (c) 2018-2024 Armin Hasitzka, David Turner, Robert Wilhelm, and Werner Lemberg
+Copyright (c) 2000 Computing Research Labs, New Mexico State University
+Copyright (c) 1996-2024 David Turner, Robert Wilhelm, Dominik Röttsches, and Werner Lemberg
+Copyright (c) 2004-2024 David Turner, Robert Wilhelm, Werner Lemberg and George Williams
+Copyright (c) 2022-2024 David Turner, Robert Wilhelm, Werner Lemberg, and Moazin Khatti
+Copyright (c) 2008-2024 David Turner, Robert Wilhelm, Werner Lemberg, and suzuki toshiya
+Copyright (c) 2003-2024 David Turner, Robert Wilhelm, and Werner Lemberg
+Copyright (c) 2005-2024 David Turner
+Copyright (c) 2007-2024 Derek Clegg and Michael Toftdal
+Copyright (c) 2007 Dmitry Timoshkov for Codeweavers
+Copyright (c) 2001-2015 Francesco Zappa Nardelli
+Copyright (c) 2005, 2007, 2008, 2013 George Williams
+Copyright (c) 2013-2024 Google, Inc. Google Author(s) Behdad Esfahbod and Stuart Gill
+Copyright (c) 2013-2022 Google, Inc.
+Copyright (c) 2003 Huw D M Davies for Codeweavers
+Copyright (c) 2010-2024 Joel Klinghed
+Copyright (c) 1996-2024 Just van Rossum, David Turner, Robert Wilhelm, and Werner Lemberg
+Copyright (c) 2003-2024 Masatake YAMATO and Redhat K.K.
+Copyright (c) 2004-2024 Masatake YAMATO, Redhat K.K, David Turner, Robert Wilhelm, and Werner Lemberg
+Copyright (c) 2019-2024 Nikhil Ramakrishnan, David Turner, Robert Wilhelm, and Werner Lemberg
+Copyright (c) 2009-2024 Oran Agra and Mickey Gabel
+Copyright (c) 2007-2024 Rahul Bhalerao <rahul.bhalerao@redhat.com>
+Copyright (c) 2002-2024 Roberto Alameda
+Copyright (c) 2015-2024 Werner Lemberg
+Copyright (c) 2004-2024 suzuki toshiya, Masatake YAMATO, Red Hat K.K., David Turner, Robert Wilhelm, and Werner Lemberg
+Copyright (c) 2019 nyorain
+Copyright (c) 2022-2024 David Turner, Robert Wilhelm, Werner Lemberg, George Williams, and Dominik Röttsches
+Copyright (C) 2009, 2023  Red Hat, Inc.
+https://download.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.gz
+
+------------------------------------------------------------------------
+BundledHarfbuzz  10.4.0
+
+MIT
+Copyright © 2010-2022  Google, Inc.
+Copyright © 2015-2020  Ebrahim Byagowi
+Copyright © 2019,2020  Facebook, Inc.
+Copyright © 2012,2015  Mozilla Foundation
+Copyright © 2011  Codethink Limited
+Copyright © 2008,2010  Nokia Corporation and/or its subsidiary(-ies)
+Copyright © 2009  Keith Stribley
+Copyright © 2011  Martin Hosken and SIL International
+Copyright © 2007  Chris Wilson
+Copyright © 2005,2006,2020,2021,2022,2023  Behdad Esfahbod
+Copyright © 2004,2007,2008,2009,2010,2013,2021,2022,2023  Red Hat, Inc.
+Copyright © 1998-2005  David Turner and Werner Lemberg
+Copyright © 2016  Igalia S.L.
+Copyright © 2022  Matthias Clasen
+Copyright © 2018,2021  Khaled Hosny
+Copyright © 2018,2019,2020  Adobe, Inc
+Copyright © 2013-2015  Alexei Podtelezhnikov
+https://github.com/harfbuzz/harfbuzz/releases/tag/10.4.0
+
+------------------------------------------------------------------------
+Network_Attribution_zlib  1.3.1
+
+Zlib
+(C) 1995-2024 Jean-loup Gailly and Mark Adler
+https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
+
+------------------------------------------------------------------------
+Network_Attribution_psl-data  47264b57765919188b9f4144de8d95cf77e1b6dc, fetched on 2025-01-22
+
+MPL-2.0
+The list was originally provided by Jo Hermans <jo.hermans@gmail.com>.
+It is now maintained on github (https://github.com/publicsuffix/list).
+https://publicsuffix.org/list/public_suffix_list.dat
+
+------------------------------------------------------------------------
+Network_Attribution_libpsl  664f3dc85259ec65e30248a61fa1c45b7b0e4c3f
+
+BSD-3-Clause
+Copyright 2014-2016 The Chromium Authors. All rights reserved.
+https://github.com/rockdaboot/libpsl
+
+------------------------------------------------------------------------
+Gui_Attribution_rhi-miniengine-d3d12-mipmap  0aa79bad78992da0b6a8279ddb9002c1753cb849
+
+MIT
+Copyright (c) 2015 Microsoft
+https://github.com/microsoft/DirectX-Graphics-Samples
+
+------------------------------------------------------------------------
+Gui_Attribution_opengl-headers  Revision 27684
+
+MIT
+Copyright (c) 2013-2014 The Khronos Group Inc.
+https://www.khronos.org/
+
+------------------------------------------------------------------------
+Gui_Attribution_opengl-es2-headers  Revision 27673
+
+MIT
+Copyright (c) 2013-2014 The Khronos Group Inc.
+https://www.khronos.org/
+
+------------------------------------------------------------------------
+Gui_Attribution_grayraster  unknown
+
+FTL OR GPL-2.0-only
+Copyright 2000-2016 by David Turner, Robert Wilhelm, and Werner Lemberg.
+http://www.freetype.org
+
+------------------------------------------------------------------------
+Gui_Attribution_smooth-scaling-algorithm  unknown
+
+BSD-2-Clause AND Imlib2
+Copyright (C) 2004, 2005 Daniel M. Duley.
+(C) Carsten Haitzler and various contributors.
+(C) Willem Monsuwe <willem@stack.nl>
+NOASSERTION
+
+------------------------------------------------------------------------
+Gui_Attribution_xserverhelper  unknown
+
+X11 AND HPND
+Copyright (c) 1987, 1988 X Consortium
+Copyright 1987, 1988 by Digital Equipment Corporation, Maynard, Massachusetts.
+https://www.x.org/
+
+------------------------------------------------------------------------
+Gui_Attribution_aglfn  1.7
+
+BSD-3-Clause
+Copyright 2002, 2003, 2005, 2006, 2008, 2010, 2015 Adobe Systems
+https://github.com/adobe-type-tools/agl-aglfn
+
+------------------------------------------------------------------------
+Gui_Attribution_vulkanmemoryallocator  3.0.1
+
+MIT
+Copyright (c) 2017-2024 Advanced Micro Devices, Inc. All rights reserved.
+https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator
+
+------------------------------------------------------------------------
+Gui_Attribution_webgradients  unknown
+
+MIT
+Copyright (c) 2017 itmeo
+https://webgradients.com/
+
+------------------------------------------------------------------------
+Gui_Attribution_icc-srgb-color-profile  unknown
+
+LicenseRef-ICC-License
+Copyright International Color Consortium, 2015
+http://www.color.org/
+
+------------------------------------------------------------------------
+Gui_Attribution_d3d12memoryallocator  f128d39b7a95b4235bd228d231646278dc6c24b2
+
+MIT
+Copyright (c) 2019-2022 Advanced Micro Devices, Inc. All rights reserved.
+https://github.com/GPUOpen-LibrariesAndSDKs/D3D12MemoryAllocator
+
+------------------------------------------------------------------------
+Gui_Attribution_md4c  0.5.2
+
+MIT
+Copyright © 2016-2024 Martin Mitáš
+https://github.com/mity/md4c/releases/tag/release-0.5.2
+
+------------------------------------------------------------------------
+Gui_Attribution_zlib  1.3.1
+
+Zlib
+(C) 1995-2024 Jean-loup Gailly and Mark Adler
+https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz
+
+------------------------------------------------------------------------
+Gui_Attribution_vulkan-xml-spec  1.3.223
+
+Apache-2.0 OR MIT
+Copyright (c) 2015-2022 The Khronos Group Inc.
+https://www.khronos.org/
+
+------------------------------------------------------------------------
+QWindowsIntegrationPlugin_Attribution_wintab  unknown
+
+LicenseRef-Lcs-Telegraphics
+Copyright 1991-1998 by LCS/Telegraphics.
+NOASSERTION

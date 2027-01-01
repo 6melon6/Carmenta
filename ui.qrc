@@ -1,0 +1,1 @@
+<RCC><qresource prefix="/"><file>qml/Browser.qml</file><file>qml/JBtn.qml</file><file>qml/Main.qml</file><file>qml/Pane.qml</file><file>qml/Preferences.qml</file><file>qml/QueuePanel.qml</file><file>qml/Scenario.qml</file><file>qml/SliderBar.qml</file><file>qml/SortBar.qml</file></qresource></RCC>

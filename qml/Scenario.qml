@@ -1,0 +1,316 @@
+import QtQuick
+Item {
+    id:driver
+    property var w
+    property string mode:probe.mode
+    property double startTime:0
+    property real elapsed:Date.now()-startTime
+    property int step:0
+    property int played:0
+    property int scrollIndex:0
+    property bool waiting:false
+    property var actions:[]
+    property bool scanning:false
+    property bool seen:false
+    function run(win){
+        w=win;startTime=Date.now()
+        if(mode==="idle"){delay(9000,finish);return}
+        if(mode==="demo")delay(3000,begin)
+        else delay(650,begin)
+    }
+    function delay(ms,fn){timer.interval=ms;timer.next=fn;timer.restart()}
+    Timer {id:timer;property var next;onTriggered:next()}
+    function finish(){probe.sample(false);probe.mark("done",played);Qt.quit()}
+    function begin() {
+        if(mode==="keys"||mode==="privacy"){probe.press(Qt.Key_B);probe.mark("openKey",w.gridOpen?1:0)}
+        else w.open("browser")
+        if(mode==="drives"){delay(3600,finish);return}
+        if(mode==="nested")library.recursive=true
+        delay(530,()=>{
+            scanning=true
+            probe.mark("scan")
+            if(mode==="keys"||mode==="privacy"){
+                probe.press(Qt.Key_L,Qt.ControlModifier)
+                probe.mark("pathKey",w.browser.showPath?1:0)
+                w.browser.pathField.text=probe.folder
+                probe.press(Qt.Key_Return)
+            }else w.browser.go(probe.folder)
+        })
+    }
+    Connections {
+        target:library
+        function onChanged(){
+            if(!scanning)return
+            if(library.count&&!seen){
+                seen=true;probe.mark("batch",library.count);probe.afterFrame(1)
+                if(mode==="early")w.browser.activate(0)
+            }
+            if(!library.scanning&&seen) {
+                scanning=false;probe.mark("scanned",library.count)
+                delay(mode==="demo"?1700:650,ready)
+            }
+        }
+    }
+    Connections {
+        target:player
+        function onFirstFrame(){driver.played++;probe.mark("tracks",player.tracks.length)}
+    }
+    function ready(){
+        if(mode==="early"){delay(1700,finish);return}
+        if(mode==="grid"||mode==="gridSmall"){gridTest();return}
+        if(mode==="scrub"||mode==="large"){scrubTest();return}
+        if(mode==="marathon"){marathon();return}
+        if(mode==="showcase"){showcase();return}
+        if(mode==="privacy"||mode==="keys"){keys();return}
+        if(mode==="longpath"){
+            w.browser.activate(probe.item("CarmentaProbe 00500"))
+            delay(2100,finish);return
+        }
+        if(mode==="locked"){
+            w.browser.activate(probe.item("CarmentaProbe 09993"))
+            nextAction([[1100,()=>{probe.mark("locked1",player.phase);library.step(1)}],[1100,()=>{probe.mark("locked2",player.phase);library.playRow(0)}],[1350,finish]])
+            return
+        }
+        if(mode==="seektest"){
+            w.browser.activate(0)
+            nextAction([[1100,()=>player.seek(15)],[500,()=>{probe.mark("pos",player.position);player.speed=.25}],
+             [1050,()=>{probe.mark("slow",player.position);player.speed=4}],
+             [1100,()=>{probe.mark("fast",player.position);player.speed=1;player.seek(6)}],
+             [700,()=>{probe.mark("reset",player.position);player.toggle()}],[600,()=>{probe.mark("pausedAt",player.position);player.toggle()}],[550,finish]])
+            return
+        }
+        if(mode==="hdr"){
+            w.browser.activate(probe.item("CarmentaMatrix 13"))
+            nextAction([[2550,()=>w.browser.activate(probe.item("CarmentaBroken"))],
+                 [850,()=>library.step(1)],[1450,finish]])
+            return
+        }
+        if(mode==="matrix"){matrix();return}
+        if(mode==="small"){small();return}
+        if(mode==="eof"){eof();return}
+        if(mode==="profile"){profile();return}
+        if(mode==="burst"){burst();return}
+        if(mode==="demo"){demo();return}
+        if(mode==="browser"){delay(8500,finish);return}
+        w.browser.activate(mode==="nested"?10:0)
+        if(mode==="background")return
+        if(mode==="visible"||mode==="software"||mode==="noaudio"){
+            nextAction([[1750,()=>library.step(1)],[1700,()=>library.step(1)],[1650,()=>library.step(-1)],[1550,()=>library.step(-1)],[1700,finish]])
+        }else if(mode==="stress"){
+            delay(1100,stress)
+        }else {
+            nextAction([[1600,()=>library.step(1)],[750,()=>library.step(1)],[750,()=>library.step(-1)],
+                        [700,()=>w.open("queue")],[620,()=>w.queuePanel.demoMove(1,4)],[1250,()=>w.closePane()],
+                        [700,()=>w.open("browser")],[650,()=>{w.browser.grid=true}],
+                        [1150,()=>w.closePane()],[600,finish]])
+        }
+    }
+    function nextAction(list){actions=list;advance()}
+    function advance(){
+        if(!actions.length)return
+        let action=actions.shift()
+        delay(action[0],()=>{action[1]();advance()})
+    }
+    function pointer(kind,f) {
+        const p=w.bar.mapToItem(null,w.bar.width*f,w.bar.height/2)
+        probe.pointer(kind,p.x,p.y)
+    }
+    function sweep(tasks,to,count) {
+        tasks.push([300,()=>{w.awake();probe.mark("grab");pointer(0,.12)}])
+        for(let j=1;j<=count;j++){
+            let x=j/count
+            let f=.12+(to-.12)*x+.18*Math.sin(4*Math.PI*x)*(1-x)
+            tasks.push([16,()=>pointer(1,f)])
+        }
+        tasks.push([35,()=>{
+            probe.mark("held",player.scrubbing?1:0);probe.mark("preview",w.bar.fraction)
+            probe.mark("release",to);pointer(2,to)
+        }])
+    }
+    function scrubTest(){
+        w.browser.activate(0)
+        const big=mode==="large"
+        let tasks=[[1800,()=>{probe.mark("length",player.duration);w.awake()}]]
+        sweep(tasks,big?1190/1200:.75,56)
+        tasks.push([1150,()=>{probe.mark("afterDrag",player.position);probe.mark("playingAfter",player.phase)}])
+        tasks.push([700,()=>{probe.mark("advanced",player.position);player.toggle()}])
+        sweep(tasks,big?10/1200:.25,35)
+        tasks.push([950,()=>{probe.mark("afterPaused",player.position);probe.mark("pauseAfter",player.phase)}])
+        tasks.push([550,()=>{probe.mark("stillPaused",player.position);pointer(0,.42);pointer(1,.67)}])
+        tasks.push([230,()=>{probe.press(Qt.Key_Escape);pointer(2,.67);probe.mark("cancelled",player.scrubbing?0:1)}])
+        tasks.push([350,()=>{probe.mark("afterCancel",player.position);player.toggle()}])
+        tasks.push([600,()=>{probe.mark("click");pointer(0,.5);pointer(2,.5)}])
+        tasks.push([1050,()=>{probe.mark("clickedAt",player.position);probe.mark("lastPhase",player.phase)}])
+        if(big) {
+            tasks.push([600,()=>{w.queueView(true);w.open("queue")}])
+            tasks.push([2550,()=>{probe.mark("largeThumbs",w.queuePanel.previewCount());w.closePane()}])
+            tasks.push([1800,()=>w.awake()])
+            sweep(tasks,1198/1200,32)
+            tasks.push([1150,()=>probe.mark("nearEnd",player.position)])
+            tasks.push([1800,()=>probe.mark("ended",player.phase)])
+        }
+        tasks.push([350,finish]);nextAction(tasks)
+    }
+    function marathon(){
+        w.browser.activate(0)
+        let turns=0
+        function sample() {
+            probe.mark("progress",player.position)
+            if(player.phase===4 || player.phase===5 || Date.now()-startTime>=1000*probe.seconds){probe.mark("lastPhase",player.phase);finish();return}
+            if(turns++%10===0){w.queueView(true);w.open("queue")}
+            else if(w.panel)w.closePane()
+            delay(3000,sample)
+        }
+        delay(1500,()=>{player.speed=4;sample()})
+    }
+    function gridTest(){
+        if(mode==="gridSmall"){w.width=640;w.height=400}
+        w.browser.activate(0)
+        const q=w.queuePanel
+        let tasks=[[1450,()=>w.open("queue")],[650,()=>w.queueView(true)],
+           [1950,()=>{probe.mark("gridColumns",q.columns);probe.mark("previews",q.previewCount());probe.mark("move",q.demoMove(0,4)?1:0)}],
+           [1150,()=>{probe.mark("shifted",library.current);probe.mark("moveBack",q.demoMove(4,2)?1:0)}],
+           [1050,()=>{probe.mark("destination",library.current);probe.mark("playingAt",player.position);w.queueView(false)}],
+           [650,()=>{probe.mark("sameRow",library.current);w.queueView(true)}],
+           [800,()=>{probe.mark("gridAgain",library.current);probe.mark("stillPlaying",player.phase)}]]
+        if(mode==="grid"){
+            function drag(kind,f){
+                const p=q.mapToItem(null,(2.5-f*2)*q.stride,q.pitch*.44)
+                probe.pointer(kind,p.x,p.y)
+            }
+            tasks.push([200,()=>drag(0,0)])
+            for(let k=1;k<=24;k++){let f=k/24;tasks.push([18,()=>drag(1,f)])}
+            tasks.push([50,()=>drag(2,1)],[500,()=>{probe.mark("pointerDest",library.current);q.locate()}],
+               [240,()=>probe.press(Qt.Key_Right,Qt.AltModifier)],
+               [360,()=>{probe.mark("keyRight",library.current);probe.press(Qt.Key_Down,Qt.AltModifier)}],
+               [400,()=>probe.mark("keyDown",library.current)])
+        }
+        tasks.push([450,finish])
+        nextAction(tasks)
+    }
+    function showcase(){
+        w.browser.activate(0)
+        let tasks=[[2000,()=>w.open("queue")],[1200,()=>w.queueView(true)],
+            [2300,()=>w.queuePanel.demoMove(0,5)],[1400,()=>w.queuePanel.demoMove(5,2)],
+            [1300,()=>w.closePane()],[1200,()=>w.awake()]]
+        sweep(tasks,.64,74)
+        tasks.push([1900,()=>w.open("queue")],[1600,()=>library.step(1)],[1600,()=>w.closePane()],[1600,finish])
+        nextAction(tasks)
+    }
+    function stress(){
+        if(Date.now()-startTime>probe.seconds*1000){finish();return}
+        const s=step++%12
+        if(s===0){w.open("browser");probe.sample(true)}
+        if(s===1)scroll(1200)
+        if(s===2)library.query="000"
+        if(s===3){library.query="";library.sortFiles(step%5%4,step%8===3);w.browser.grid=!w.browser.grid}
+        if(s===4)w.closePane()
+        if(s===5)w.open("queue")
+        if(s===6)w.queuePanel.demoMove(0,3)
+        if(s===7){library.move(3,0);w.closePane()}
+        if(s===8){probe.sample(false);library.step(1)}
+        if(s===9)library.step(1)
+        if(s===10)library.step(-1)
+        if(s===11){player.seek(3+(step%19));probe.mark("cycle",step/12)}
+        delay(s===1?1300:s===6?1020:680,stress)
+    }
+    function scroll(ms){
+        let v=w.browser.view
+        glide.target=v;glide.from=v.originY
+        glide.to=Math.min(v.contentHeight-v.height, v.originY+ms*3)
+        glide.duration=ms;glide.start()
+    }
+    NumberAnimation {id:glide;property:"contentY"
+        onStarted:library.moving(true)
+        onStopped:{library.moving(false);w.browser.previews()}}
+    function demo(){
+        let tasks=[[300,()=>scroll(3100)],[3600,()=>{w.browser.grid=true}],[800,()=>scroll(2400)],
+            [3000,()=>w.browser.view.positionViewAtBeginning()],[1300,()=>w.browser.activate(0)],
+            [2900,()=>{w.awake();library.step(1)}],[2200,()=>{w.awake();library.step(1)}],[1900,()=>w.open("queue")],
+            [510,()=>w.queueView(true)],[720,()=>w.queuePanel.demoMove(2,5)],[1400,()=>w.queuePanel.demoMove(1,3)],
+            [1500,()=>w.closePane()],[1300,()=>{w.awake();library.step(-1)}],[1800,()=>w.open("speed")],
+            [1250,()=>{player.speed=1.5;w.closePane()}]]
+        sweep(tasks,.6,58)
+        tasks.push([1750,()=>w.open("queue")],[1850,()=>w.closePane()],[4400,finish])
+        nextAction(tasks)
+    }
+    function keys() {
+        w.browser.view.currentIndex=0
+        w.browser.view.forceActiveFocus()
+        probe.press(Qt.Key_Return)
+        let actionsList=[
+            [1400,()=>{probe.mark("firstPhase",player.phase);probe.press(Qt.Key_PageDown)}],
+            [850,()=>{probe.mark("afterNext",library.current);probe.press(Qt.Key_Right,Qt.ControlModifier)}],
+            [870,()=>{probe.mark("afterCtrl",library.current);probe.press(Qt.Key_PageUp)}],
+            [880,()=>{probe.mark("afterPrev",library.current);probe.press(Qt.Key_Q)}],
+            [600,()=>{probe.mark("opened",w.panel==="queue"?1:0);probe.mark("drag",w.queuePanel.demoMove(1,4)?1:0)}],
+            [1100,()=>{probe.mark("dropped",library.current);probe.press(Qt.Key_Up,Qt.AltModifier)}],
+            [480,()=>{probe.mark("moved",library.current);probe.press(Qt.Key_Escape)}],
+            [680,()=>{probe.press(Qt.Key_B);w.browser.grid=true}],
+            [1100,()=>{let count=0;for(const child of w.browser.view.contentItem.children)if(child.thumb)count++;probe.mark("thumbs",count);probe.press(Qt.Key_Escape)}]]
+        if(mode==="keys"){
+            actionsList.push([720,()=>{probe.press(Qt.Key_Space)}],
+                [380,()=>{probe.mark("paused",player.phase);probe.press(Qt.Key_Right)}],
+                [550,()=>{probe.mark("seek",player.position);probe.press(Qt.Key_Left,Qt.ShiftModifier)}],
+                [450,()=>{probe.mark("back",player.position);probe.press(Qt.Key_Space);probe.press(Qt.Key_F)}],
+                [800,()=>{probe.mark("full",w.full?1:0);probe.press(Qt.Key_Escape)}],
+                [850,()=>{probe.mark("normal",!w.full?1:0);probe.press(Qt.Key_F1)}],
+                [620,()=>{probe.mark("help",w.panel==="keys"?1:0);probe.press(Qt.Key_Escape)}])
+        }
+        actionsList.push([650,finish]);nextAction(actionsList)
+    }
+    function matrix() {
+        let todo=[]
+        let prefixes=["CarmentaCaption gb18030","CarmentaCaption utf-16","CarmentaCaption UTF-8.ass","CarmentaCaption UTF-8.srt","CarmentaCaption UTF-8.ssa","CarmentaCaption UTF-8.vtt"]
+        w.browser.activate(probe.item("CarmentaMatrix 01"))
+        todo.push([1200,()=>{player.toggle();player.selectTrack(false,2);player.selectTrack(true,2);player.seek(1.4)}])
+        todo.push([700,()=>{
+            probe.mark("audio2",player.tracks.some(t=>!t.sub&&t.id===2&&t.selected)?1:0)
+            probe.mark("sub2",player.tracks.some(t=>t.sub&&t.id===2&&t.selected)?1:0)
+            w.open("tracks")
+        }])
+        for(let i=0;i<prefixes.length;i++){
+            let p=prefixes[i]
+            todo.push([550,()=>{probe.mark("subtitleFile",i);library.activate(probe.item(p))}])
+            todo.push([440,()=>{probe.mark("subId",player.tracks.filter(t=>t.sub&&t.selected).map(t=>t.id)[0]||0)}])
+        }
+        todo.push([600,()=>w.closePane()])
+        for(let i=2;i<=13;i++){
+            let number=i
+            todo.push([1350,()=>{probe.mark("sample",number);w.browser.activate(probe.item("CarmentaMatrix "+(number<10?"0":"")+number))}])
+            todo.push([130,()=>w.awake()])
+        }
+        todo.push([2200,()=>{probe.mark("broken");w.browser.activate(probe.item("CarmentaBroken"))}])
+        todo.push([1400,()=>{probe.mark("faultPhase",player.phase);library.step(1)}])
+        todo.push([1200,finish])
+        nextAction(todo)
+    }
+    function small() {
+        w.width=640;w.height=400
+        nextAction([[1400,()=>w.browser.activate(0)],[2000,()=>w.open("queue")],
+                    [1800,()=>w.open("keys")],[1600,()=>w.open("settings")],[1300,()=>w.open("speed")],[1200,finish]])
+    }
+    function eof(){
+        w.browser.activate(0)
+        nextAction([[1300,()=>{player.seek(29.7)}],[1300,()=>{probe.mark("advance",library.current);library.remove(library.current)}],
+          [500,()=>{probe.mark("removed",player.phase);library.clear()}],[500,()=>{probe.mark("clear",player.phase);player.seek(29.6)}],
+          [1200,()=>{probe.mark("end",player.phase);player.retry()}],[900,()=>{probe.mark("replay",player.phase);player.stop();probe.mark("unselected",library.current)}],[300,finish]])
+    }
+    function profile(){
+        w.browser.activate(0)
+        nextAction([[1600,()=>{probe.sample(true);probe.mark("uiStart");w.open("browser")}],[490,()=>{probe.mark("scrollStart");scroll(3500)}],
+          [3500,()=>{probe.mark("closeBrowser");w.closePane()}],[440,()=>{probe.mark("openQueue");w.open("queue")}],[450,()=>w.queuePanel.demoMove(0,4)],
+          [780,()=>w.queuePanel.demoMove(4,2)],[720,()=>w.closePane()],[480,()=>{probe.sample(false);probe.mark("landed",library.current)}],[200,finish]])
+    }
+    function burst(){
+        w.browser.activate(0)
+        let todo=[[1300,()=>{probe.mark("burst-start")}]]
+        for(let i=0;i<20;i++){
+            let delta=i<11?1:-1
+            todo.push([30,()=>library.step(delta)])
+        }
+        todo.push([1,()=>probe.mark("burst-end",library.current)])
+        todo.push([1400,()=>{probe.mark("final",library.current);probe.mark("phase",player.phase);probe.mark("matches",player.name.includes("00003")?1:0)}])
+        todo.push([400,finish]);nextAction(todo)
+    }
+}

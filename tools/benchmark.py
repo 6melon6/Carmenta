@@ -69,7 +69,7 @@ def run(args):
 if __name__=='__main__':
     a=argparse.ArgumentParser(description=__doc__)
     a.add_argument('--exe',required=True,type=Path);a.add_argument('--fixture',required=True,type=Path)
-    a.add_argument('--mode',default='smoke',choices=['idle','browser','smoke','visible','early','nested','stress','burst','software','matrix','profile','demo','small','eof','noaudio','hdr','keys','privacy','seektest','drives','locked','longpath','background','grid','scrub','large','showcase','gridSmall','marathon'])
+    a.add_argument('--mode',default='smoke',choices=['idle','browser','smoke','visible','early','nested','stress','burst','software','matrix','profile','demo','small','eof','noaudio','hdr','keys','privacy','seektest','drives','locked','longpath','background','grid','scrub','large','showcase','gridSmall','marathon','fullscreen','quality','screen'])
     a.add_argument('--seconds',type=int,default=30);a.add_argument('--verbose',action='store_true')
     a.add_argument('--out',required=True,type=Path)
     raise SystemExit(run(a.parse_args()))

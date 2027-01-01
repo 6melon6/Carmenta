@@ -89,6 +89,22 @@ void Glyph::paint(QPainter* p) {
         poly({{11,5},{6,9},{3,9},{3,15},{6,15},{11,19},{11,5}});
         if(s=="volume"){p->drawArc(QRectF(7,6.7,10,10.6),-700,1400);p->drawArc(QRectF(3,3,18,18),-660,1320);}
         else {line(15,9,21,15);line(15,15,21,9);}
+    } else if(s=="fit"){
+        round(2,5,20,14,2.5);
+        line(8,12,16,12);
+        poly({{8,9.5},{5.5,12},{8,14.5}});
+        poly({{16,9.5},{18.5,12},{16,14.5}});
+    } else if(s=="clarity"){
+        auto star=[&](double x,double y,double r) {
+            QPainterPath path;
+            path.moveTo(x,y-r);
+            path.quadTo(x+r*.13,y-r*.13,x+r,y);
+            path.quadTo(x+r*.13,y+r*.13,x,y+r);
+            path.quadTo(x-r*.13,y+r*.13,x-r,y);
+            path.quadTo(x-r*.13,y-r*.13,x,y-r);
+            p->drawPath(path);
+        };
+        star(10,14,7.8);star(18,5.7,3.5);
     } else if(s=="settings"){
         circle(12,12,3.1);QPainterPath path;
         for(int i=0;i<48;i++){double r=(i%6<=2)?9.7:8, a=i*3.141592653589793/24.;QPointF pt(12+r*cos(a),12+r*sin(a));

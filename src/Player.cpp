@@ -66,7 +66,7 @@ static std::shared_ptr<mpv_handle> createEngine(bool instrument) {
     if(!m)return {};
     // No shell, log file, on-disk cache, secondary sources, playlists or user scripting.
     for(auto p: {"config=no","terminal=no","load-scripts=no","osc=no","ytdl=no","scripts=",
-                 "vo=libmpv","idle=yes","hwdec=d3d11va-copy","gpu-hwdec-interop=no",
+                 "vo=libmpv","idle=yes","hwdec=d3d11va-copy","gpu-hwdec-interop=no","keepaspect=yes",
                  "access-references=no","autoload-files=no","demuxer=lavf",
                  "demuxer-lavf-o=protocol_whitelist=[none]","osd-level=0","input-default-bindings=no",
                  "input-vo-keyboard=no","input-ipc-server=","input-media-keys=no","load-unsafe-playlists=no",
@@ -115,10 +115,12 @@ void Player::bindEngine() {
     set("volume",QByteArray::number(level));
     set("mute",mute?"yes":"no");
     set("speed",QByteArray::number(rate));
+    set("panscan",crop?"1":"0");
     mpv_observe_property(m,1,"time-pos",MPV_FORMAT_DOUBLE);
     mpv_observe_property(m,2,"duration",MPV_FORMAT_DOUBLE);
     mpv_observe_property(m,3,"track-list",MPV_FORMAT_NODE);
     mpv_observe_property(m,4,"hwdec-current",MPV_FORMAT_STRING);
+    mpv_observe_property(m,13,"video-out-params",MPV_FORMAT_NODE);
     if(instrument) {
         mpv_observe_property(m,5,"pause",MPV_FORMAT_FLAG);
         mpv_observe_property(m,6,"frame-drop-count",MPV_FORMAT_INT64);
@@ -183,6 +185,12 @@ void Player::setHardware(bool v) {
     if(hasMedia())emit notice("解码偏好将在下次打开视频时生效");
 }
 void Player::setReduced(bool v) { reduce=v;emit settings(); }
+void Player::setFill(bool value) {
+    if(crop==value)return;
+    crop=value;
+    set("panscan",crop?"1":"0");
+    emit settings();
+}
 void Player::setVolume(int v) {
     level=qBound(0,v,100);set("volume",QByteArray::number(level));
     if(mute&&level>0)setMuted(false);
@@ -201,6 +209,7 @@ void Player::retry(){if(hasMedia())issue(!preferHw);}
 void Player::play(QString file) {path=std::move(file);issue(!preferHw);}
 void Player::issue(bool software) {
     backgroundStart=false;
+    if(view)view->setSourceSize({});
     state.begin(software);
     resetScrub();
     emit activating();
@@ -330,7 +339,16 @@ void Player::addSubtitle(QString file) {
 void Player::property(mpv_event_property* p) {
     if(!state.active()||!p->data)return;
     QByteArray key(p->name);
-    if(instrument&&key=="path") {
+    if(key=="video-out-params" && p->format==MPV_FORMAT_NODE && view) {
+        const auto &params=*static_cast<mpv_node*>(p->data);
+        auto readInt=[&](const char *name) {
+            const auto *n=field(params,name);
+            return n && n->format==MPV_FORMAT_INT64?int(n->u.int64):0;
+        };
+        QSize size(readInt("w"),readInt("h"));
+        if(readInt("rotate")%180)size.transpose();
+        view->setSourceSize(size);
+    } else if(instrument&&key=="path") {
         auto actual=QString::fromUtf8(*static_cast<char**>(p->data));
         emit measure("sameSource",actual==Library::nativePath(path)||QDir::fromNativeSeparators(actual)==path);
     } else if(instrument&&p->format==MPV_FORMAT_INT64) {

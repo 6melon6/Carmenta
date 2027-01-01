@@ -59,17 +59,18 @@ public:
     }
     Library* collection=nullptr;
     QQuickWindow* window=nullptr;
-    Q_INVOKABLE void press(int key,int mods=0) {
+    Q_INVOKABLE void press(int key,int mods=0,bool repeat=false) {
         if(!window||mode.isEmpty())return;
-        QKeyEvent down(QEvent::KeyPress,key,Qt::KeyboardModifiers(mods));
+        QKeyEvent down(QEvent::KeyPress,key,Qt::KeyboardModifiers(mods),{},repeat);
         QKeyEvent up(QEvent::KeyRelease,key,Qt::KeyboardModifiers(mods));
         QCoreApplication::sendEvent(window,&down);QCoreApplication::sendEvent(window,&up);
     }
     // Send events only to this application's own scene graph. Coordinates are
     // logical Qt scene coordinates, so this exercises the actual MouseArea.
     Q_INVOKABLE void pointer(int kind, double x, double y) {
-        if (!window || mode.isEmpty() || kind<0 || kind>2) return;
-        const auto type=kind==0?QEvent::MouseButtonPress:kind==1?QEvent::MouseMove:QEvent::MouseButtonRelease;
+        if (!window || mode.isEmpty() || kind<0 || kind>3) return;
+        const auto type=kind==0?QEvent::MouseButtonPress:kind==1?QEvent::MouseMove:
+                        kind==3?QEvent::MouseButtonDblClick:QEvent::MouseButtonRelease;
         const QPointF pt(x,y);
         QMouseEvent event(type,pt,window->mapToGlobal(pt),kind==1?Qt::NoButton:Qt::LeftButton,
                           kind==2?Qt::NoButton:Qt::LeftButton,Qt::NoModifier);
@@ -78,6 +79,14 @@ public:
     }
     std::atomic<int> stage{0};
     Q_INVOKABLE void afterFrame(int id){stage=id;}
+    Q_INVOKABLE void minimizeAndRestore() {
+        if (!window || mode!="fullscreen") return;
+        window->showMinimized();
+        QTimer::singleShot(380,window,[this]{
+            mark("wasHidden",window->visibility()==QWindow::Minimized);
+            window->setWindowStates(window->windowStates() & ~Qt::WindowMinimized);
+        });
+    }
     Q_INVOKABLE void sample(bool active) { tag=active?1:0; }
     void onSwap(){
         if(first){first=false;report("window");}
@@ -101,8 +110,52 @@ public:
 
 struct Events : QAbstractNativeEventFilter {
     Player* player=nullptr;
+    HWND hwnd=nullptr;
+    QSize masked;
     bool nativeEventFilter(const QByteArray&,void* message,qintptr*) override {
-        if (static_cast<MSG*>(message)->message==WM_SETTINGCHANGE)player->systemMotion();
+        auto *msg=static_cast<MSG*>(message);
+        if (msg->message==WM_SETTINGCHANGE)player->systemMotion();
+        if (!hwnd || msg->hwnd!=hwnd) return false;
+        // On some Windows OpenGL drivers an exact monitor-sized borderless
+        // surface stops presenting or retains the previous window-sized frame.
+        // Keep it composited with a single extra physical row below the screen.
+        if (msg->message==WM_WINDOWPOSCHANGING && !(GetWindowLongPtrW(hwnd,GWL_STYLE)&WS_CAPTION)) {
+            auto *pos=reinterpret_cast<WINDOWPOS*>(msg->lParam);
+            RECT dest{};
+            if (pos->flags&SWP_NOSIZE) return false;
+            if (pos->flags&SWP_NOMOVE) {
+                if (!GetWindowRect(hwnd,&dest))return false;
+            } else {
+                dest.left=pos->x; dest.top=pos->y;
+            }
+            dest.right=dest.left+pos->cx; dest.bottom=dest.top+pos->cy;
+            MONITORINFO screen{sizeof(screen)};
+            if (GetMonitorInfoW(MonitorFromRect(&dest,MONITOR_DEFAULTTONEAREST),&screen)
+                && EqualRect(&dest,&screen.rcMonitor)) ++pos->cy;
+        }
+        // Clip the extra row if another monitor begins immediately below.
+        // Only manage a region on our own HWND and undo it on restoration.
+        if (msg->message==WM_WINDOWPOSCHANGED && (!masked.isEmpty() || GetSystemMetrics(SM_CMONITORS)>1)) {
+            RECT rect{};
+            MONITORINFO screen{sizeof(screen)};
+            QSize clip;
+            if (!(GetWindowLongPtrW(hwnd,GWL_STYLE)&WS_CAPTION) && GetWindowRect(hwnd,&rect)
+                && GetMonitorInfoW(MonitorFromRect(&rect,MONITOR_DEFAULTTONEAREST),&screen)) {
+                RECT row{rect.left,rect.bottom-1,rect.right,rect.bottom};
+                --rect.bottom;
+                if (EqualRect(&rect,&screen.rcMonitor) && MonitorFromRect(&row,MONITOR_DEFAULTTONULL))
+                    clip=QSize(rect.right-rect.left,rect.bottom-rect.top);
+            }
+            if (clip!=masked) {
+                auto region=clip.isEmpty()?nullptr:CreateRectRgn(0,0,clip.width(),clip.height());
+                const QSize previous=masked;
+                masked=clip; // SetWindowRgn may synchronously deliver messages.
+                if ((!clip.isEmpty() && !region) || !SetWindowRgn(hwnd,region,TRUE)) {
+                    if(region)DeleteObject(region);
+                    masked=previous;
+                }
+            }
+        }
         return false;
     }
 };
@@ -139,6 +192,7 @@ int main(int argc,char** argv) {
     player.setVolume(test?2:prefs.value("volume",60).toInt());
     player.setMuted(test||prefs.value("muted",false).toBool());
     player.setReduced(!test&&prefs.value("reduced",false).toBool());
+    player.setFill(!test&&prefs.value("fill",false).toBool());
     player.setHardware(test?probe.mode!="software":prefs.value("hardware",true).toBool());
     Library lib;probe.collection=&lib;
     QObject::connect(&lib,&Library::play,&player,&Player::play);
@@ -160,14 +214,29 @@ int main(int argc,char** argv) {
         auto* w=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
         auto* video=w->findChild<Video*>("video");
         if (!video)return 4;
+        // Keep the libmpv render context attached to this window across
+        // minimize/fullscreen transitions, even with playback paused.
+        w->setPersistentGraphics(true);
+        w->setPersistentSceneGraph(true);
         player.attach(video);
         w->setProperty("queueGrid",!test && prefs.value("queueGrid",false).toBool());
+        w->setProperty("clarity",test?65:qBound(1,prefs.value("clarity",65).toInt(),100));
+        w->setProperty("enhanced",!test && prefs.value("enhanced",false).toBool());
         auto usable=w->screen()->availableGeometry();
         int width=test?1060:prefs.value("width",1120).toInt();
         int height=test?620:prefs.value("height",660).toInt();
         w->resize(qBound(640,width,qMax(640,usable.width()-32)),qBound(400,height,qMax(400,usable.height()-56)));
         w->setPosition(usable.center()-QPoint(w->width()/2,w->height()/2-10));
+        // Closing a maximized/fullscreen window changes visibility to Hidden
+        // before exec() returns. Only remember sizes from normal window mode.
+        QSize normalSize=w->size();
+        auto rememberSize=[w,&normalSize] {
+            if(w->visibility()==QWindow::Windowed)normalSize=w->size();
+        };
+        QObject::connect(w,&QWindow::widthChanged,w,rememberSize,Qt::QueuedConnection);
+        QObject::connect(w,&QWindow::heightChanged,w,rememberSize,Qt::QueuedConnection);
         BOOL dark=TRUE;auto h=reinterpret_cast<HWND>(w->winId());
+        events.hwnd=h;
         DwmSetWindowAttribute(h,20,&dark,sizeof(dark));
         COLORREF col=RGB(16,18,22);DwmSetWindowAttribute(h,35,&col,sizeof(col));
         if(test){
@@ -207,10 +276,11 @@ int main(int argc,char** argv) {
         player.shutdown();
         if(test)report("stopped");
         if(!test){
-            if(w->visibility()!=QWindow::FullScreen && w->visibility()!=QWindow::Maximized){
-                prefs.setValue("width",w->width());prefs.setValue("height",w->height());
-            }
+            prefs.setValue("width",normalSize.width());prefs.setValue("height",normalSize.height());
             prefs.setValue("queueGrid",w->property("queueGrid"));
+            prefs.setValue("enhanced",w->property("enhanced"));
+            prefs.setValue("clarity",w->property("clarity"));
+            prefs.setValue("fill",player.fill());
             prefs.setValue("volume",player.volume());prefs.setValue("muted",player.muted());
             prefs.setValue("hardware",player.hardware());prefs.setValue("reduced",player.reduced());
         }

@@ -41,6 +41,19 @@ python -B tools/verify.py --exe .\dist\Carmenta\Carmenta.exe --root .\qa-data --
 
 verify.py 调用 audit.py、privacy.py、benchmark.py 和 visible.py，按顺序启动真实 GUI 窗口。用 --stress 增加 1800 秒测试。--skip-visible 仅适用于不能观察屏幕的机器，需注明该项未验证。脚本的 checks.json 只验证事件和数据一致性，不会把耗时或内存超标自动判作合格。private-baseline.json 包含本机历史的加盐摘要，留在私有测试目录。不要发布它。主文件夹实际界面还要单独刷新检查。
 
+### 全屏与画质专项
+
+~~~powershell
+$player = ".\dist\Carmenta\Carmenta.exe"
+python -B tools/verify.py --exe $player --root .\qa-data --out .\qa-playback --playback
+python -B tools/benchmark.py --exe $player --fixture .\qa-data\flat --mode fullscreen --out fullscreen.json --verbose
+python -B tools/benchmark.py --exe $player --fixture .\qa-data\flat --mode quality --out quality.json --verbose
+~~~
+
+专项覆盖隐私、快捷键、全屏、画质、进度条、两种队列视图、切换和帧间隔。测试使用本程序窗口，运行时请勿操作鼠标或键盘。全屏场景核对慢双击、按键连发、普通与最大化窗口、最小化、还原后位置尺寸和暂停状态。画质场景核对暂停启用、强力预设、对比分界线、全屏、静止隐藏和返回原画。控件检查不直接判断每个像素是否改善。可在模糊测试片上暂停，按 C 拖动分界线扫过小字和建筑轮廓，检查原画侧保持不变，增强侧无大面积亮边。
+
+为复查全屏只出现局部画面的问题，可对带有彩色边框的 30 秒 16∶9 动态测试视频单独运行 --mode screen。在测试目录放这一份视频即可。1、2 为播放及暂停，3、4 为暂停时全屏，5 为等比铺满，6 为恢复完整画面，7 为回到普通窗口，8 至 12 为全屏播放、增强和跳转，13 至 15 为再次切换窗口。阶段编号在 --verbose 输出中标为 screen。使用窗口级捕获检查四周边框，暂停时同一位置像素稳定，播放时动态区域有变化。不能仅凭时间进度和窗口状态判断画面已经更新。
+
 ### 额外的大文件和拖动回归
 
 预留至少 8 GiB 空间。生成脚本将编码一段带绝对时间码的 20 分钟 H.264 + AAC 视频，检查 4 GiB 之后关键帧的字节位置及片尾、片头、中段的随机访问。测试文件夹只能指向新建的合成数据。不要用私人媒体或已经存在的个人目录。

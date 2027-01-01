@@ -20,6 +20,7 @@ class Player final : public QObject {
     Q_PROPERTY(QString fault READ fault NOTIFY status)
     Q_PROPERTY(QString decoder READ decoder NOTIFY status)
     Q_PROPERTY(bool hardware READ hardware WRITE setHardware NOTIFY status)
+    Q_PROPERTY(bool fill READ fill WRITE setFill NOTIFY settings)
     Q_PROPERTY(double position READ position NOTIFY progress)
     Q_PROPERTY(double duration READ duration NOTIFY progress)
     Q_PROPERTY(double speed READ speed WRITE setSpeed NOTIFY settings)
@@ -43,6 +44,8 @@ public:
     QString fault() const {return error;}
     QString decoder() const {return hw;}
     bool hardware() const {return preferHw;}
+    bool fill() const {return crop;}
+    void setFill(bool value);
     double position() const {return pos;}
     double duration() const {return length;}
     double speed() const {return rate;}
@@ -95,6 +98,7 @@ private:
     QString path, error, hw;
     bool preferHw=true, mute=false, shown=false, reduce=false, noMotion=false, paused=false;
     int level=60;
+    bool crop=false;
     double pos=0,length=0,rate=1;
     bool dragging=false, seekAccepted=false;
     quint64 seekSerial=0, pendingScrub=0;

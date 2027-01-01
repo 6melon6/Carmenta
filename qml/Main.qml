@@ -10,12 +10,19 @@ Window {
     property bool gridOpen:panel==="browser"
     property bool reduced:player.reduced||player.systemReduced
     property bool playing:player.phase===2
-    property bool full:visibility===Window.FullScreen
+    readonly property bool full:visibility===Window.FullScreen
     property bool wasMax:false
+    property bool resumeFullscreen:false
+    property bool isInFullscreen:false
+    property rect restoreBounds
+    property string restoreScreen:""
     property bool wide:width>=790
     property bool controls:true
     property bool loading:false
-    onPanelChanged:if(panel==="browser")player.prepare()
+    onPanelChanged:{
+        click.stop()
+        if(panel==="browser")player.prepare()
+    }
     function placeCaptions(){
         if(player.hasMedia)player.subtitleOffset(controls?Math.ceil(9000/Math.max(400,height)):0)
     }
@@ -26,6 +33,27 @@ Window {
     property alias browser:browser
     property alias queuePanel:qpanel
     property bool queueGrid:false
+    property bool enhanced:false
+    property int clarity:65
+    property bool comparing:false
+    property real splitAt:.5
+    readonly property bool qualityAvailable:video.supported
+    function setClarity(n) {
+        if(!qualityAvailable)return
+        clarity=Math.max(1,Math.min(100,Math.round(n)))
+        enhanced=true
+    }
+    function toggleClarity() {
+        if(!qualityAvailable){toast("当前显卡无法启用增强");return}
+        enhanced=!enhanced
+        if(!enhanced)comparing=false
+    }
+    function compare(){
+        if(!player.visibleFrame||!qualityAvailable)return
+        if(!comparing){enhanced=true;splitAt=.5}
+        comparing=!comparing
+        closePane()
+    }
     function queueView(useGrid){
         if(qpanel.dragging || queueGrid===useGrid)return
         queueGrid=useGrid; qpanel.forceActiveFocus();Qt.callLater(qpanel.locate)
@@ -52,9 +80,34 @@ Window {
     function hideHint(w){if(hintOwner===w){hint.visible=false;hintOwner=null}}
     function toast(text){toastText.text=text;toastTimer.restart()}
     function fullscreen(){
-        if(full){if(wasMax)showMaximized();else showNormal()}
-        else {wasMax=visibility===Window.Maximized;showFullScreen()}
+        if(visibility===Window.Minimized||qpanel.dragging)return
+        click.stop()
+        hint.visible=false
+        if(bar.dragging)bar.cancelDrag()
+        if(full){
+            if(wasMax)showMaximized()
+            else {
+                showNormal()
+                // Let Windows restore snapped windows and per-monitor DPI first.
+                // Repair lost bounds only on the same, unchanged display.
+                const r=restoreBounds
+                if(visibility===Window.Windowed && restoreScreen===displayKey() &&
+                   r.width>0 && (Math.abs(x-r.x)>1 || Math.abs(y-r.y)>1 ||
+                   Math.abs(width-r.width)>1 || Math.abs(height-r.height)>1))
+                    setGeometry(r.x,r.y,r.width,r.height)
+            }
+        } else {
+            wasMax=visibility===Window.Maximized
+            restoreBounds=Qt.rect(x,y,width,height)
+            restoreScreen=displayKey()
+            showFullScreen()
+        }
+        if(!panel)base.forceActiveFocus()
         awake()
+    }
+    function displayKey(){
+        return [base.Screen.name,base.Screen.virtualX,base.Screen.virtualY,
+                base.Screen.width,base.Screen.height,base.Screen.devicePixelRatio].join("|")
     }
     function stamp(v) {
         let s=Math.max(0,Math.floor(v)),h=Math.floor(s/3600)
@@ -63,12 +116,15 @@ Window {
     }
     function toggle(){if(player.hasMedia)player.toggle();else if(library.queueCount)library.playRow(0);else open("browser")}
     function handle(e) {
+        click.stop()
         awake()
         let ctrl=(e.modifiers & Qt.ControlModifier)!==0
         let step=(e.modifiers & Qt.ShiftModifier)?1:5
         if(e.key===Qt.Key_Escape) {
+            if(e.isAutoRepeat){e.accepted=true;return}
             if(bar.dragging)bar.cancelDrag()
             else if(panel)closePane()
+            else if(comparing)compare()
             else if(full)fullscreen()
             else return
         } else if(e.key===Qt.Key_PageUp||(ctrl&&e.key===Qt.Key_Left))library.step(-1)
@@ -78,23 +134,52 @@ Window {
         else if(e.key===Qt.Key_Right)player.seek(player.position+step)
         else if(e.key===Qt.Key_Up||e.key===Qt.Key_Down){player.volume+=e.key===Qt.Key_Up?5:-5;toast("音量  "+player.volume+"%")}
         else if(e.key===Qt.Key_M){player.muted=!player.muted;toast(player.muted?"已静音":"已恢复声音")}
-        else if(e.key===Qt.Key_F)fullscreen()
+        else if(e.key===Qt.Key_F11 || (e.key===Qt.Key_F&&!ctrl&&!(e.modifiers&Qt.AltModifier)) ||
+                ((e.key===Qt.Key_Return || e.key===Qt.Key_Enter) && e.modifiers===Qt.AltModifier)){
+            if(!e.isAutoRepeat)fullscreen()
+        }
+        else if(e.key===Qt.Key_E&&!ctrl&&!gridOpen){
+            if(!e.isAutoRepeat){toggleClarity();if(qualityAvailable)toast(enhanced?"画质增强  "+clarity+"%":"原画")}
+        }
+        else if(e.key===Qt.Key_C&&!ctrl&&!gridOpen){if(!e.isAutoRepeat)compare()}
+        else if(e.key===Qt.Key_Z&&!ctrl&&!gridOpen){
+            if(!e.isAutoRepeat){player.fill=!player.fill;toast(player.fill?"等比铺满 · 裁切边缘":"完整画面 · 保持比例")}
+        }
         else if(e.key===Qt.Key_Q)open("queue")
         else if(e.key===Qt.Key_O||e.key===Qt.Key_B)open("browser")
         else if(e.key===Qt.Key_F1)open("keys")
         else return
         e.accepted=true
     }
-    onPlayingChanged: awake()
-    onActiveChanged:if(active)player.systemMotion()
-    onVisibilityChanged:{if(win.visibility===Window.Minimized){fadeTimer.stop();toastTimer.stop();hint.visible=false}else awake()}
-    Timer {id:fadeTimer;interval:2050;onTriggered:if(win.playing&&!win.panel&&!bar.hot)win.controls=false}
+    onPlayingChanged:{click.stop();awake()}
+    onActiveChanged:{if(active)player.systemMotion();else click.stop()}
+    onVisibilityChanged:{
+        if(probe.mode==="fullscreen")probe.mark("visibility",win.visibility)
+        if(win.visibility===Window.Minimized||win.visibility===Window.Hidden){
+            resumeFullscreen=win.visibility===Window.Minimized&&isInFullscreen
+            click.stop();fadeTimer.stop();toastTimer.stop();hint.visible=false
+        } else {
+            if(resumeFullscreen && win.visibility!==Window.FullScreen)Qt.callLater(()=>{
+                if(win.visible && win.visibility!==Window.Minimized&&!win.full)win.showFullScreen()
+            })
+            resumeFullscreen=false
+            isInFullscreen=win.visibility===Window.FullScreen
+            awake()
+        }
+    }
+    Timer {id:fadeTimer;interval:2050;onTriggered:if(win.playing&&!win.panel&&!bar.dragging&&!volumeBar.dragging){
+        hint.visible=false
+        win.controls=false
+    }}
     Timer {id:loadingTimer;interval:105;onTriggered:win.loading=player.phase===1}
     Timer {id:toastTimer;interval:1850}
     Connections {
         target:player
-        function onStatus(){if(player.phase!==1){win.loading=false;loadingTimer.stop()}}
-        function onActivating(){if(bar.dragging)bar.cancelDrag();win.loading=false;loadingTimer.restart();win.awake();win.placeCaptions()}
+        function onStatus(){
+            if(player.phase!==1){win.loading=false;loadingTimer.stop()}
+            if(!player.visibleFrame)win.comparing=false
+        }
+        function onActivating(){click.stop();if(bar.dragging)bar.cancelDrag();win.loading=false;loadingTimer.restart();win.awake();win.placeCaptions()}
         function onNotice(message){win.toast(message)}
     }
     Connections {
@@ -105,16 +190,64 @@ Window {
     Item {
         id:base;anchors.fill:parent;focus:true
         Keys.onPressed:e=>win.handle(e)
-        VideoSurface {id:video;objectName:"video";visible:player.prepared; width:player.hasMedia?base.width:2;height:player.hasMedia?base.height:2}
+        VideoSurface {
+            id:video;objectName:"video";visible:player.prepared
+            width:player.hasMedia?base.width:2;height:player.hasMedia?base.height:2
+            strength:win.enhanced&&supported&&player.hasMedia?win.clarity:0
+            divider:win.comparing?win.splitAt:0
+            onSupportedChanged:if(!supported && win.enhanced){
+                win.enhanced=false;win.comparing=false;win.toast("显卡暂不支持增强，已恢复原画")
+            }
+        }
         Rectangle {anchors.fill:parent;visible:!player.visibleFrame;color:player.hasMedia?"#08090b":"#101216"}
         MouseArea {
             anchors.fill:parent;acceptedButtons:Qt.LeftButton;cursorShape:win.controls?Qt.ArrowCursor:Qt.BlankCursor
             onPressed:win.awake()
-            onDoubleClicked:{click.stop();win.fullscreen()}
+            onDoubleClicked:mouse=>{
+                mouse.accepted=true
+                if(player.visibleFrame && click.running)win.fullscreen()
+            }
             onClicked:if(player.visibleFrame)click.restart()
-            Timer{id:click;interval:230;onTriggered:player.toggle()}
+            // A slow double-click must not toggle pause before the second press.
+            Timer{id:click;interval:Application.styleHints.mouseDoubleClickInterval;onTriggered:if(player.visibleFrame)player.toggle()}
         }
-        HoverHandler {id:track;blocking:false;onPointChanged:win.awake()}
+        HoverHandler {
+            id:track;blocking:false
+            property point lastMotion:Qt.point(-1,-1)
+            // Qt also recomputes hover when content under a stationary cursor
+            // is redrawn, including every frame of a fullscreen video.
+            onPointChanged:{
+                const p=point.position
+                if(p.x===lastMotion.x && p.y===lastMotion.y)return
+                lastMotion=Qt.point(p.x,p.y)
+                win.awake()
+            }
+        }
+        Item {
+            id:splitView;anchors.fill:parent;visible:win.comparing&&player.visibleFrame
+            Rectangle {
+                x:Math.round(parent.width*win.splitAt);width:1;height:parent.height;color:"#d9ffffff"
+                Rectangle {anchors.centerIn:parent;width:38;height:38;radius:19;color:"#eb121a1e";border.color:"#bcffffff"
+                    Glyph {width:16;height:16;x:5;y:11;shape:"chevron";rotation:180;ink:"white"}
+                    Glyph {width:16;height:16;x:17;y:11;shape:"chevron";ink:"white"}
+                }
+                Repeater {model:2
+                    Rectangle {
+                        required property int index
+                        x:index?13:-73;y:win.controls?71:20;width:60;height:28;radius:8;color:index?"#e68de6c1":"#dc13181e"
+                        Text {anchors.centerIn:parent;font.pixelSize:13;font.weight:Font.DemiBold
+                            text:parent.index?"增强":"原画";color:parent.index?"#10271e":"white"}
+                    }
+                }
+                MouseArea {
+                    width:48;anchors.horizontalCenter:parent.horizontalCenter;height:parent.height
+                    preventStealing:true;cursorShape:Qt.SplitHCursor
+                    onPositionChanged:mouse=>{
+                        if(pressed)win.splitAt=Math.max(.14,Math.min(.86,mapToItem(splitView,mouse.x,mouse.y).x/splitView.width))
+                    }
+                }
+            }
+        }
         Item {
             anchors.centerIn:parent;visible:!player.hasMedia&&!player.fault
             width:300;height:210
@@ -140,12 +273,19 @@ Window {
             anchors.fill:parent;opacity:presence.value;visible:opacity>.001;enabled:win.controls||!win.playing
             Rectangle {anchors.top:parent.top;width:parent.width;height:105;visible:player.visibleFrame
                 gradient: Gradient{ GradientStop{position:0;color:"#ac000000"} GradientStop{position:1;color:"transparent"}}}
+            MouseArea {width:parent.width;height:60;visible:player.visibleFrame}
             Row {x:18;y:14;spacing:8
                 JBtn {icon:"folder";size:20;tip:"浏览文件夹  B";visible:player.hasMedia;onClicked:win.open("browser")}
-                Text {height:36;width:win.width-240;verticalAlignment:Text.AlignVCenter;visible:player.hasMedia
+                Text {height:36;width:win.width-320;verticalAlignment:Text.AlignVCenter;visible:player.hasMedia
                     text:player.name;color:"#f7f9f9";font.pixelSize:14;font.weight:Font.Medium;elide:Text.ElideMiddle;textFormat:Text.PlainText}
             }
             Row {anchors.right:parent.right;anchors.rightMargin:20;y:14;spacing:5
+                JBtn {icon:"fit";selected:player.fill;visible:player.hasMedia
+                    tip:player.fill?"恢复完整画面  Z":"等比铺满，裁切边缘  Z";onClicked:{
+                        player.fill=!player.fill;win.toast(player.fill?"等比铺满 · 裁切边缘":"完整画面 · 保持比例")
+                    }}
+                JBtn {icon:"clarity";label:win.comparing?"结束对比":"画质";size:19;selected:win.enhanced;visible:player.hasMedia
+                    tip:win.comparing?"结束对比  C":"画质增强  E";onClicked:win.comparing?win.compare():win.open("quality")}
                 JBtn {icon:"keys";size:21;tip:"快捷键  F1";onClicked:win.open("keys")}
                 JBtn {icon:"settings";size:20;tip:"设置";onClicked:win.open("settings")}
             }
@@ -156,6 +296,7 @@ Window {
             Item {
                 id:deck;width:parent.width;height:96;anchors.bottom:parent.bottom
                 transform:Translate {y:win.reduced?0:12*(1-presence.value)}
+                MouseArea {anchors.fill:parent}
                 SliderBar {
                     id:bar;x:26;y:0;width:parent.width-52;timeline:true;enabled:player.visibleFrame&&player.duration>0
                     visible:player.hasMedia
@@ -169,7 +310,7 @@ Window {
                 }
                 Row {x:win.wide?19:11;y:38;spacing:win.wide?5:1
                     JBtn {icon:player.muted||!player.volume?"muted":"volume";tip:"静音  M";size:21;onClicked:player.muted=!player.muted}
-                    SliderBar {width:win.wide?85:52;value:player.muted?0:player.volume/100
+                    SliderBar {id:volumeBar;width:win.wide?85:52;value:player.muted?0:player.volume/100
                         onChange:(f,done)=>{player.volume=Math.round(f*100);win.awake()}}
                     Item {width:win.wide?11:3;height:1}
                     Text {visible:player.hasMedia;anchors.verticalCenter:parent.verticalCenter;font.family:"Consolas";font.pixelSize:win.wide?14:12
@@ -187,8 +328,45 @@ Window {
                     JBtn {label:player.speed+"×";width:56;tip:"播放速度";onClicked:win.open("speed")}
                     JBtn {icon:"track";size:21;tip:"音轨和字幕";onClicked:win.open("tracks")}
                     JBtn {icon:"queue";size:22;tip:"播放队列  Q";onClicked:win.open("queue")}
-                    JBtn {icon:win.full?"shrink":"expand";size:22;tip:"全屏  F";onClicked:win.fullscreen()}
+                    JBtn {icon:win.full?"shrink":"expand";size:22;tip:win.full?"退出全屏  Esc":"全屏  F";onClicked:win.fullscreen()}
                 }
+            }
+        }
+        Item {
+            anchors.fill:parent;visible:win.panel==="quality"
+            MouseArea {anchors.fill:parent;onClicked:win.closePane()}
+            Rectangle {
+                id:qualityCard;objectName:"qualityCard"
+                anchors.right:parent.right;anchors.rightMargin:18;y:win.height<465?15:60
+                width:334;height:294;radius:18;color:"#fa191c21";border.color:"#42474d"
+                MouseArea {anchors.fill:parent}
+                Text {x:20;y:16;text:"画质增强";font.pixelSize:18;font.weight:Font.DemiBold;color:"#f4f7f8"}
+                JBtn {x:parent.width-48;y:10;icon:"close";tip:"关闭  Esc";onClicked:win.closePane()}
+                Row {
+                    x:18;y:58;spacing:6
+                    Repeater {model:["原画","柔和","清晰","强力"]
+                        JBtn {required property int index;required property string modelData
+                            width:70;height:38;paint:true;label:modelData
+                            selected:index===0?!win.enhanced:win.enhanced&&win.clarity===[0,35,65,100][index]
+                            enabled:win.qualityAvailable
+                            onClicked:if(index)win.setClarity([0,35,65,100][index]);else if(win.enhanced)win.toggleClarity()
+                        }
+                    }
+                }
+                Text {x:20;y:116;text:"清晰度";font.pixelSize:13;color:"#eef1f3"}
+                Text {anchors.right:parent.right;anchors.rightMargin:20;y:116;text:win.enhanced?win.clarity+"%":"已关闭"
+                    font.pixelSize:13;color:win.enhanced?"#8de6c1":"#a3abb5"}
+                SliderBar {x:23;y:137;width:parent.width-46;value:win.enhanced?win.clarity/100:0
+                    enabled:win.qualityAvailable;activeFocusOnTab:true;Accessible.name:"清晰度"
+                    onChange:(f,done)=>{if(f<.005){if(win.enhanced)win.toggleClarity()}else win.setClarity(f*100)}
+                    Keys.onLeftPressed:if(win.enhanced){if(win.clarity<=5)win.toggleClarity();else win.setClarity(win.clarity-5)}
+                    Keys.onRightPressed:win.setClarity(win.enhanced?win.clarity+5:5)
+                }
+                Text {x:20;y:177;width:parent.width-40;color:"#aeb6be";font.pixelSize:13;lineHeight:1.25;wrapMode:Text.Wrap
+                    text:!win.qualityAvailable?"显卡不支持增强，已使用原画。":win.clarity>75&&win.enhanced?
+                        "适合模糊视频。若噪点明显，请调低强度。":"实时增强轮廓与纹理，保留原视频。\n按 E 切换原画和增强。"}
+                JBtn {x:18;y:234;width:parent.width-36;height:42;accent:true;label:"左右对比    C"
+                    enabled:player.visibleFrame&&win.qualityAvailable;onClicked:win.compare()}
             }
         }
         Pane {

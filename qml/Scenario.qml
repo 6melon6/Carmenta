@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 Item {
     id:driver
     property var w
@@ -56,6 +57,9 @@ Item {
         function onFirstFrame(){driver.played++;probe.mark("tracks",player.tracks.length)}
     }
     function ready(){
+        if(mode==="fullscreen"){fullTest();return}
+        if(mode==="screen"){screenTest();return}
+        if(mode==="quality"){qualityTest();return}
         if(mode==="early"){delay(1700,finish);return}
         if(mode==="grid"||mode==="gridSmall"){gridTest();return}
         if(mode==="scrub"||mode==="large"){scrubTest();return}
@@ -106,6 +110,82 @@ Item {
         }
     }
     function nextAction(list){actions=list;advance()}
+    function screenTest(){
+        // Sample actual presented pixels externally at each numbered marker.
+        function mark(id){
+            probe.mark("screen",id)
+            probe.mark("full",w.full?1:0)
+            probe.mark("crop",player.fill?1:0)
+            probe.mark("phase",player.phase)
+            probe.mark("time",player.position)
+        }
+        w.browser.activate(0)
+        nextAction([
+            [1700,()=>{mark(1);player.toggle()}],
+            [650,()=>{mark(2);probe.press(Qt.Key_F)}],
+            [1000,()=>mark(3)],
+            [650,()=>{mark(4);probe.press(Qt.Key_Z)}],
+            [980,()=>{mark(5);probe.press(Qt.Key_Z)}],
+            [800,()=>{mark(6);probe.press(Qt.Key_Escape)}],
+            [780,()=>{mark(7);player.toggle();probe.press(Qt.Key_F11)}],
+            [1200,()=>mark(8)],
+            [1750,()=>mark(9)],
+            [850,()=>{mark(10);probe.press(Qt.Key_E)}],
+            [1100,()=>{mark(11);player.seek(14)}],
+            [1200,()=>{mark(12);probe.press(Qt.Key_Escape)}],
+            [920,()=>{mark(13);probe.press(Qt.Key_F)}],
+            [1100,()=>{mark(14);probe.press(Qt.Key_F)}],
+            [920,()=>mark(15)],
+            [260,finish]
+        ])
+    }
+    function fullTest(){
+        const initial=Qt.rect(w.x,w.y,w.width,w.height)
+        function normal(){
+            return w.visibility===Window.Windowed && Math.abs(w.width-initial.width)<=1 &&
+                Math.abs(w.height-initial.height)<=1 && Math.abs(w.x-initial.x)<=1 && Math.abs(w.y-initial.y)<=1
+        }
+        function click(kind) {probe.pointer(kind,w.width*.37,w.height*.41)}
+        w.browser.activate(0)
+        nextAction([
+            [1250,()=>{probe.mark("beforeFull",player.position);click(0);click(2)}],
+            [Math.min(320,Math.floor(Application.styleHints.mouseDoubleClickInterval*.75)),()=>{click(0);click(3);click(2)}],
+            [900,()=>{probe.mark("doubleFull",w.full?1:0);probe.mark("playingFull",player.phase)
+                probe.mark("screenSize",Math.abs(w.width-w.screen.width)<2&&Math.abs(w.height-w.screen.height)<2?1:0)
+                probe.press(Qt.Key_F,0,true)}],
+            [300,()=>{probe.mark("noRepeat",w.full?1:0);probe.press(Qt.Key_Escape)}],
+            [580,()=>{probe.mark("normalBounds",normal()?1:0);w.showMaximized()}],
+            [670,()=>{probe.mark("max",w.visibility===Window.Maximized?1:0);probe.press(Qt.Key_F11)}],
+            [560,()=>{probe.mark("maxFull",w.full?1:0);probe.minimizeAndRestore()}],
+            [1320,()=>{probe.mark("minRestored",w.full?1:0);probe.press(Qt.Key_Escape)}],
+            [600,()=>{probe.mark("maxBack",w.visibility===Window.Maximized?1:0);w.showNormal()}],
+            [650,()=>{probe.mark("afterMax",normal()?1:0);player.toggle();probe.press(Qt.Key_Return,Qt.AltModifier)}],
+            [650,()=>{probe.mark("altFull",w.full?1:0);probe.mark("pausedFull",player.phase);probe.press(Qt.Key_F)}],
+            [630,()=>{probe.mark("lastBounds",normal()?1:0);probe.mark("pausedBack",player.phase);player.toggle()}],
+            [600,()=>{probe.mark("afterFull",player.position);finish()}]
+        ])
+    }
+    function qualityTest(){
+        function tap(x,y){probe.pointer(0,x,y);probe.pointer(2,x,y)}
+        w.browser.activate(0)
+        nextAction([
+            [1450,()=>{player.toggle();probe.mark("original",w.enhanced?1:0)}],
+            [1100,()=>probe.press(Qt.Key_E)],
+            [1100,()=>{probe.mark("enhanced",w.enhanced?w.clarity:0);probe.mark("phaseOn",player.phase);w.open("quality")}],
+            [650,()=>tap(w.width-18-334+280,60+76)],
+            [950,()=>{probe.mark("strong",w.clarity);tap(w.width-18-167,60+255)}],
+            [1100,()=>{probe.mark("split",w.comparing?1:0)
+                probe.pointer(0,w.width*.5,w.height*.5)
+                probe.pointer(1,w.width*.32,w.height*.5)
+                probe.pointer(2,w.width*.32,w.height*.5)}],
+            [700,()=>{probe.mark("divider",w.splitAt);probe.press(Qt.Key_C)}],
+            [1200,()=>{probe.mark("whole",w.enhanced&&!w.comparing?1:0);player.toggle();probe.press(Qt.Key_F)}],
+            [4200,()=>{probe.mark("qualityFull",w.full&&w.enhanced&&player.phase===2?1:0)
+                probe.mark("controlsHidden",!w.controls?1:0);probe.press(Qt.Key_C)}],
+            [1500,()=>{probe.press(Qt.Key_C);probe.press(Qt.Key_E);probe.press(Qt.Key_Escape)}],
+            [850,()=>{probe.mark("qualityOff",!w.full&&!w.enhanced&&!w.comparing?1:0);finish()}]
+        ])
+    }
     function advance(){
         if(!actions.length)return
         let action=actions.shift()

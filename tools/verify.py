@@ -14,6 +14,7 @@ def main():
     parser.add_argument("--root", required=True, type=Path, help="fixtures.py build output, containing flat/nested/samples")
     parser.add_argument("--out", required=True, type=Path, help="New report folder outside the media trees")
     parser.add_argument("--stress", action="store_true",help="Also exercise the UI for 30 minutes")
+    parser.add_argument("--playback",action="store_true",help="Focus on privacy, fullscreen, picture, seeking, queues and playback performance")
     parser.add_argument("--skip-visible", action="store_true",help="Mark physical screen measurement unverified")
     parser.add_argument("--large-root",type=Path,help="Optional large_fixture.py output, containing media/Carmenta-Large.mp4")
     args = parser.parse_args()
@@ -58,14 +59,29 @@ def main():
     check("in-app selection and drag",all(one(d,k)==n for k,n in [
         ("openKey",1),("pathKey",1),("firstPhase",2),("afterNext",1),("afterCtrl",2),("afterPrev",1),
         ("opened",1),("drag",1),("dropped",4),("moved",3)]) and (one(d,"thumbs") or 0)>0)
-    run("idle")
-    check("flat 10000",one(run("browser"),"scanned")==10000)
-    d=run("early")
-    check("activate during scan",when(d,"activate")<when(d,"scanned") and d["summary"]["textures"]>=1)
-    check("nested 10000 + 10 directories",one(run("nested"),"scanned")==10010)
-    check("long path",one(run("longpath"),"texture")==499)
+    if not args.playback:
+        run("idle")
+        check("flat 10000",one(run("browser"),"scanned")==10000)
+        d=run("early")
+        check("activate during scan",when(d,"activate")<when(d,"scanned") and d["summary"]["textures"]>=1)
+        check("nested 10000 + 10 directories",one(run("nested"),"scanned")==10010)
+        check("long path",one(run("longpath"),"texture")==499)
     d=run("keys")
     check("pause, fullscreen, exit and help",all(one(d,k)==v for k,v in [("paused",3),("full",1),("normal",1),("help",1)]))
+    d=run("fullscreen")
+    check("slow double click, screen geometry and key repeat",all(one(d,k)==1 for k in
+          ("doubleFull","screenSize","noRepeat","normalBounds")) and one(d,"playingFull")==2)
+    check("fullscreen from maximized, minimize, restore and back",all(one(d,k)==1 for k in
+          ("max","maxFull","wasHidden","minRestored","maxBack","afterMax")))
+    check("Alt+Enter, F and pause preserved",one(d,"altFull")==one(d,"lastBounds")==1
+          and one(d,"pausedFull")==one(d,"pausedBack")==3 and one(d,"afterFull")>one(d,"beforeFull"))
+    d=run("quality")
+    check("enhancement switch and preset while paused",one(d,"original")==0 and one(d,"enhanced")==65
+          and one(d,"strong")==100 and one(d,"phaseOn")==3)
+    check("split view and divider",one(d,"split")==one(d,"whole")==1 and abs((one(d,"divider") or 0)-.32)<.01)
+    check("enhanced fullscreen, original restored without reload",one(d,"qualityFull")==one(d,"qualityOff")==1
+          and d["summary"]["commands"]==1 and d["summary"]["textures"]==1)
+    check("controls hide with stationary cursor",one(d,"controlsHidden")==1)
     d=run("seektest")
     check("seek/speed/pause",all(one(d,k)!=None for k in ("pos","slow","fast","reset","pausedAt"))
           and one(d,"fast")-one(d,"slow")>2 and abs(one(d,"pausedAt")-one(d,"reset"))<0.2)
@@ -99,25 +115,26 @@ def main():
     d=run("burst")
     check("20 switches within 1 s and third item active",d["summary"]["commands"]==21 and
           when(d,"burst-end")-when(d,"burst-start")<=1000 and one(d,"final")==2 and one(d,"matches")==1 and one(d,"phase")==2 and vals(d,"sameSource")[-1:]==[1])
-    d=run("eof")
-    check("next / removed / clear / end / replay",all(one(d,k)==n for k,n in [
-        ("advance",1),("removed",2),("clear",2),("end",4),("replay",2)]))
-    d=run("background")
-    check("minimized over 12 s and restored on second item",
-          one(d,"hidden")==1 and one(d,"backgroundRow")==1 and (one(d,"backgroundPosition") or 0)>10
-          and d["summary"]["commands"]==2 and one(d,"restored")==1)
-    d=run("matrix")
-    check("13 formats and recovery after known-bad file",vals(d,"texture")==list(range(1,14))+[1] and one(d,"faultPhase")==5)
-    check("tracks and subtitles",one(d,"audio2")==one(d,"sub2")==1 and vals(d,"subId")==list(range(3,9)) and -1 not in vals(d,"caption"))
-    d=run("software")
-    check("software decode",d["summary"]["textures"]==5 and not d["summary"]["hardware"])
-    lock=subprocess.Popen([sys.executable,"-B",str(HERE/"fixtures.py"),"lock",str(root),"--seconds","12"],stdout=subprocess.PIPE)
-    try:
-        if b"exclusive handles" not in lock.stdout.readline():raise RuntimeError("Test handles not acquired")
-        d=run("locked")
-        check("exclusive handles and recovery",one(d,"locked1")==one(d,"locked2")==5 and one(d,"texture")==0)
-    finally:
-        lock.wait(timeout=18)
+    if not args.playback:
+        d=run("eof")
+        check("next / removed / clear / end / replay",all(one(d,k)==n for k,n in [
+            ("advance",1),("removed",2),("clear",2),("end",4),("replay",2)]))
+        d=run("background")
+        check("minimized over 12 s and restored on second item",
+              one(d,"hidden")==1 and one(d,"backgroundRow")==1 and (one(d,"backgroundPosition") or 0)>10
+              and d["summary"]["commands"]==2 and one(d,"restored")==1)
+        d=run("matrix")
+        check("13 formats and recovery after known-bad file",vals(d,"texture")==list(range(1,14))+[1] and one(d,"faultPhase")==5)
+        check("tracks and subtitles",one(d,"audio2")==one(d,"sub2")==1 and vals(d,"subId")==list(range(3,9)) and -1 not in vals(d,"caption"))
+        d=run("software")
+        check("software decode",d["summary"]["textures"]==5 and not d["summary"]["hardware"])
+        lock=subprocess.Popen([sys.executable,"-B",str(HERE/"fixtures.py"),"lock",str(root),"--seconds","12"],stdout=subprocess.PIPE)
+        try:
+            if b"exclusive handles" not in lock.stdout.readline():raise RuntimeError("Test handles not acquired")
+            d=run("locked")
+            check("exclusive handles and recovery",one(d,"locked1")==one(d,"locked2")==5 and one(d,"texture")==0)
+        finally:
+            lock.wait(timeout=18)
     d=run("profile")
     check("recorded frames and 2 drags",d["summary"]["frames"] and one(d,"landed")==2)
     if not args.skip_visible:

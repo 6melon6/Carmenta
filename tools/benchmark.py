@@ -61,15 +61,35 @@ def run(args):
         later_swaps_ms=stats(durations[1:]),frames=select('frames'),cpu_average_after_3s_pct=cpu,
         working_set_MiB=memory(0,1e9),minutes_MiB=[memory(i,i+60) for i in range(0,int(samples[-1][0])+1,60)] if samples else [],
         ended=bool(select('done')))
+    if args.mode in ('ai','aiMotion'):
+        def values(key):
+            return [float(e[2]) for e in select(key)]
+        summary['ai_gpu_ms']=stats(values('ai-ms'))
+        summary['ai_states']=values('ai-state')
+        summary['drop_counter_peaks']={key:max(values(key),default=None)
+            for key in ('frame-drop-count','decoder-frame-drop-count')}
+        # Check the state at each waypoint, including after seeking, resizing,
+        # disabling and enabling enhancement without a second load.
+        checkpoints=('aiStart','aiWindow','aiFull') if args.mode=='aiMotion' else ('aiPaused','aiMax','resumed')
+        actions=('aiOff',) if args.mode=='aiMotion' else ('compare','bypassed')
+        expected=getattr(args,'expect_ai',None)
+        summary['ai_checks_ok']=(
+            summary['commands']==1 and summary['textures']==1 and not summary['decode_errors']
+            and all(values(key)==[1] for key in actions)
+            and all(len(values(key))==1 and values(key)[0] in (1,2,3,4) for key in checkpoints)
+            and (expected is None or all(values(key)==[expected] for key in checkpoints))
+            and (args.mode!='aiMotion' or (values('position') or [0])[-1]>16)
+            and (expected!=1 or bool(summary['ai_gpu_ms'])))
     data=dict(summary=summary,events=events,samples_s_MiB_cpuSeconds=samples)
     args.out.write_text(json.dumps(data,ensure_ascii=False,indent=1),encoding='utf-8')
     print(json.dumps(summary,ensure_ascii=False))
-    return int(bool(p.returncode or not summary['ended'] or summary['qml_warnings']))
+    return int(bool(p.returncode or not summary['ended'] or summary['qml_warnings'] or not summary.get('ai_checks_ok',True)))
 
 if __name__=='__main__':
     a=argparse.ArgumentParser(description=__doc__)
     a.add_argument('--exe',required=True,type=Path);a.add_argument('--fixture',required=True,type=Path)
-    a.add_argument('--mode',default='smoke',choices=['idle','browser','smoke','visible','early','nested','stress','burst','software','matrix','profile','demo','small','eof','noaudio','hdr','keys','privacy','seektest','drives','locked','longpath','background','grid','scrub','large','showcase','gridSmall','marathon','fullscreen','quality','screen'])
+    a.add_argument('--mode',default='smoke',choices=['idle','browser','smoke','visible','early','nested','stress','burst','software','matrix','profile','demo','small','eof','noaudio','hdr','keys','privacy','seektest','drives','locked','longpath','background','grid','scrub','large','showcase','gridSmall','marathon','fullscreen','quality','screen','ai','aiMotion'])
     a.add_argument('--seconds',type=int,default=30);a.add_argument('--verbose',action='store_true')
+    a.add_argument('--expect-ai',type=int,choices=(1,2,3,4),help='Expected status in ai/aiMotion at every checkpoint')
     a.add_argument('--out',required=True,type=Path)
     raise SystemExit(run(a.parse_args()))

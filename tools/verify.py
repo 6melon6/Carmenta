@@ -67,6 +67,11 @@ def main():
         check("nested 10000 + 10 directories",one(run("nested"),"scanned")==10010)
         check("long path",one(run("longpath"),"texture")==499)
     d=run("keys")
+    check("W and S change volume by five",one(d,"volumeUp")==5 and one(d,"volumeBack")==0)
+    check("D plays the next item once and A goes back",
+          one(d,"keyD")==one(d,"heldD")==1 and one(d,"playingD")==2 and one(d,"keyA")==0)
+    check("WASD ignores modified keys and text fields",one(d,"volumeGuard")==0
+          and one(d,"altGuard")==one(d,"pathGuard")==one(d,"searchGuard")==1)
     check("pause, fullscreen, exit and help",all(one(d,k)==v for k,v in [("paused",3),("full",1),("normal",1),("help",1)]))
     d=run("fullscreen")
     check("slow double click, screen geometry and key repeat",all(one(d,k)==1 for k in

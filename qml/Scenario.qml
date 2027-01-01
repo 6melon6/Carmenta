@@ -23,6 +23,14 @@ Item {
     Timer {id:timer;property var next;onTriggered:next()}
     function finish(){probe.sample(false);probe.mark("done",played);Qt.quit()}
     function begin() {
+        if(mode==="keys"){
+            // Volume changes unmute the player. Test them before loading any media.
+            const initial=player.volume
+            probe.press(Qt.Key_W);probe.mark("volumeUp",player.volume-initial)
+            probe.press(Qt.Key_S);probe.mark("volumeBack",player.volume-initial)
+            probe.press(Qt.Key_W,Qt.ControlModifier);probe.mark("volumeGuard",player.volume-initial)
+            player.muted=true
+        }
         if(mode==="keys"||mode==="privacy"){probe.press(Qt.Key_B);probe.mark("openKey",w.gridOpen?1:0)}
         else w.open("browser")
         if(mode==="drives"){delay(3600,finish);return}
@@ -33,6 +41,12 @@ Item {
             if(mode==="keys"||mode==="privacy"){
                 probe.press(Qt.Key_L,Qt.ControlModifier)
                 probe.mark("pathKey",w.browser.showPath?1:0)
+                if(mode==="keys"){
+                    const initial=player.volume
+                    probe.press(Qt.Key_W)
+                    probe.mark("pathGuard",w.browser.pathField.activeFocus&&initial===player.volume?1:0)
+                    player.muted=true
+                }
                 w.browser.pathField.text=probe.folder
                 probe.press(Qt.Key_Return)
             }else w.browser.go(probe.folder)
@@ -60,6 +74,7 @@ Item {
         if(mode==="fullscreen"){fullTest();return}
         if(mode==="screen"){screenTest();return}
         if(mode==="quality"){qualityTest();return}
+        if(mode==="ai"||mode==="aiMotion"){aiTest();return}
         if(mode==="early"){delay(1700,finish);return}
         if(mode==="grid"||mode==="gridSmall"){gridTest();return}
         if(mode==="scrub"||mode==="large"){scrubTest();return}
@@ -165,6 +180,22 @@ Item {
             [600,()=>{probe.mark("afterFull",player.position);finish()}]
         ])
     }
+    function aiTest(){
+        w.browser.activate(0)
+        if(mode==="aiMotion"){
+            nextAction([[1300,()=>probe.press(Qt.Key_I)],[1350,()=>{probe.mark("aiStart",w.aiStatus);player.seek(9)}],
+                [4500,()=>{probe.mark("aiWindow",w.aiStatus);probe.press(Qt.Key_F)}],
+                [6500,()=>{probe.mark("aiFull",w.aiStatus);probe.mark("position",player.position);probe.press(Qt.Key_Escape)}],
+                [900,()=>{probe.press(Qt.Key_I);probe.mark("aiOff",w.aiOn?0:1)}],[800,finish]])
+            return
+        }
+        nextAction([[1450,()=>player.toggle()],[900,()=>probe.press(Qt.Key_E)],
+            [1050,()=>probe.press(Qt.Key_I)],[1700,()=>{probe.mark("aiPaused",w.aiStatus);w.open("quality")}],
+            [1300,()=>probe.press(Qt.Key_C)],[1200,()=>{probe.mark("compare",w.comparing?1:0);probe.press(Qt.Key_C);w.setClarity(100)}],
+            [1100,()=>{probe.mark("aiMax",w.aiStatus);probe.press(Qt.Key_E)}],
+            [750,()=>{probe.mark("bypassed",!w.enhanced?1:0);probe.press(Qt.Key_E)}],
+            [900,()=>{probe.mark("resumed",w.aiStatus);player.toggle()}],[2200,finish]])
+    }
     function qualityTest(){
         function tap(x,y){probe.pointer(0,x,y);probe.pointer(2,x,y)}
         w.browser.activate(0)
@@ -173,7 +204,7 @@ Item {
             [1100,()=>probe.press(Qt.Key_E)],
             [1100,()=>{probe.mark("enhanced",w.enhanced?w.clarity:0);probe.mark("phaseOn",player.phase);w.open("quality")}],
             [650,()=>tap(w.width-18-334+280,60+76)],
-            [950,()=>{probe.mark("strong",w.clarity);tap(w.width-18-167,60+255)}],
+            [950,()=>{probe.mark("strong",w.clarity);tap(w.width-18-167,60+317)}],
             [1100,()=>{probe.mark("split",w.comparing?1:0)
                 probe.pointer(0,w.width*.5,w.height*.5)
                 probe.pointer(1,w.width*.32,w.height*.5)
@@ -329,6 +360,18 @@ Item {
             [680,()=>{probe.press(Qt.Key_B);w.browser.grid=true}],
             [1100,()=>{let count=0;for(const child of w.browser.view.contentItem.children)if(child.thumb)count++;probe.mark("thumbs",count);probe.press(Qt.Key_Escape)}]]
         if(mode==="keys"){
+            actionsList.unshift(
+                [1200,()=>{probe.press(Qt.Key_D);probe.mark("keyD",library.current)
+                    probe.press(Qt.Key_D,0,true);probe.mark("heldD",library.current)
+                    probe.press(Qt.Key_A,Qt.AltModifier);probe.mark("altGuard",library.current)}],
+                [950,()=>{probe.mark("playingD",player.phase);probe.press(Qt.Key_A);probe.mark("keyA",library.current)}])
+            actionsList.splice(-1,0,[320,()=>{
+                probe.press(Qt.Key_F,Qt.ControlModifier)
+                const initial=library.current
+                probe.press(Qt.Key_D)
+                probe.mark("searchGuard",w.browser.searchInput.activeFocus&&initial===library.current?1:0)
+                probe.press(Qt.Key_Escape)
+            }])
             actionsList.push([720,()=>{probe.press(Qt.Key_Space)}],
                 [380,()=>{probe.mark("paused",player.phase);probe.press(Qt.Key_Right)}],
                 [550,()=>{probe.mark("seek",player.position);probe.press(Qt.Key_Left,Qt.ShiftModifier)}],

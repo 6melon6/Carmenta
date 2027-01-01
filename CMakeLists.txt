@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(Carmenta VERSION 1.2.0 LANGUAGES CXX)
+project(Carmenta VERSION 1.3.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -22,12 +22,13 @@ set_target_properties(mpv PROPERTIES IMPORTED_IMPLIB "${CMAKE_CURRENT_BINARY_DIR
 configure_file("${MPV_ROOT}/libmpv-2.dll" "libmpv-2.dll" COPYONLY)
 option(CARMENTA_SPIKE "Build isolated rendering test" OFF)
 if(CARMENTA_SPIKE)
-    qt_add_executable(Spike WIN32 tests/spike.cpp src/Video.cpp src/Video.h)
+    qt_add_executable(Spike WIN32 tests/spike.cpp src/Video.cpp src/Video.h src/SuperResolution.cpp)
     target_include_directories(Spike PRIVATE src)
     target_link_libraries(Spike PRIVATE Qt6::Quick Qt6::OpenGL mpv)
     return()
 endif()
 qt_add_executable(Carmenta WIN32 src/main.cpp src/Player.h src/Player.cpp src/Video.cpp src/Video.h
+    src/SuperResolution.cpp src/SuperResolution.h src/ArtWeights.h
     src/Library.cpp src/Library.h src/Motion.cpp src/Motion.h src/carmenta.rc ui.qrc)
 target_link_libraries(Carmenta PRIVATE Qt6::Quick Qt6::OpenGL mpv dwmapi delayimp)
 target_link_options(Carmenta PRIVATE /DELAYLOAD:libmpv-2.dll)

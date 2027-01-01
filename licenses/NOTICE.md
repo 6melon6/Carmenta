@@ -2,6 +2,12 @@
 
 Carmenta 应用代码按 **GNU GPL 第 3 版（GPL-3.0-only）** 提供。你可以依照 [GPL 正文](GPL-3.0-only.txt) 运行、研究、修改和再分发应用。软件按现状提供，在法律许可的范围内不提供适销性或特定用途适用性担保。随附库及其他第三方内容各自保留原有许可和版权。本目录中的网络地址供人工查阅，播放器不会访问这些地址。
 
+## ArtCNN C4F16 DS
+
+Copyright (c) 2024 Joao Chrisostomo, Kacper Michajłow
+
+Carmenta 1.3.0 将 [ArtCNN C4F16 DS 的 GLSL 文件](https://github.com/Artoriuz/ArtCNN/blob/30f83c014603e5a9b9f630ca17529d24c873418c/GLSL/ArtCNN_C4F16_DS.glsl) 中的参数重新排列为 src/ArtWeights.h 的常量数组，并在 src/SuperResolution.cpp 中实现分块计算、亮度处理和负载检测。原始权重及相关代码采用 [MIT 许可](ArtCNN-MIT.txt)。这些参数也包含在编译后的程序中。
+
 ## Qt 6.8.3 LTS
 
 Copyright (C) The Qt Company Ltd. and other contributors.

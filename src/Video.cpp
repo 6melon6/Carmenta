@@ -1,4 +1,5 @@
 #include "Video.h"
+#include "SuperResolution.h"
 #include <QOpenGLFramebufferObject>
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
@@ -36,6 +37,9 @@ void main() {
 )GLSL";
         static constexpr char fragment[] = R"GLSL(#version 130
 uniform sampler2D picture;
+uniform sampler2D prediction;
+uniform int hasPrediction;
+uniform vec4 region;
 uniform vec2 stepUV;
 uniform float amount;
 uniform float divider;
@@ -68,7 +72,18 @@ void main() {
     float limit = min(0.14, 0.52 * rangeY);
     float change = clamp(detail, -min(limit, y-lo + 0.042),
                                   min(limit, hi-y + 0.042));
-    color = vec4(clamp(pixel.rgb + amount * gate * change, 0.0, 1.0), pixel.a);
+    float correction=amount * gate * change;
+    if(hasPrediction==1){
+        vec2 p=(uv-region.xy)/region.zw;
+        if(all(greaterThanEqual(p,vec2(0))) && all(lessThanEqual(p,vec2(1)))){
+            float sr=texture(prediction,p).r;
+            float residual=clamp(sr-y,-0.22,0.22);
+            // Keep decoded colour, mix in the 2x predicted luma and retain
+            // a little local contrast to help heavily blurred originals.
+            correction=amount*(residual+0.48*gate*change);
+        }else correction=0.0;
+    }
+    color = vec4(clamp(pixel.rgb + correction, 0.0, 1.0), pixel.a);
 }
 )GLSL";
         return shader.addShaderFromSourceCode(QOpenGLShader::Vertex, vertex)
@@ -86,7 +101,7 @@ public:
         }
         return input->isValid() && input->bind();
     }
-    bool draw(QOpenGLFramebufferObject *output, const QSize &source, int strength, float divider) {
+    bool draw(QOpenGLFramebufferObject *output, const QSize &source, int strength, float divider, SuperResolution *sr) {
         auto *gl = QOpenGLContext::currentContext()->functions();
         if (!output->bind() || !shader.bind()) return false;
         gl->glViewport(0, 0, output->width(), output->height());
@@ -109,12 +124,25 @@ public:
         // Broaden the recovery band progressively for heavily defocused material.
         radius *= 1.f + .012f * qMax(0, strength - 65);
         shader.setUniformValue("picture", 0);
+        shader.setUniformValue("hasPrediction",sr?1:0);
+        shader.setUniformValue("prediction",1);
+        if(sr){
+            gl->glActiveTexture(GL_TEXTURE1);
+            gl->glBindTexture(GL_TEXTURE_2D,sr->luma());
+            shader.setUniformValue("region",sr->rect());
+            gl->glActiveTexture(GL_TEXTURE0);
+        }
         shader.setUniformValue("amount", strength * .01f);
         shader.setUniformValue("divider", divider);
         shader.setUniformValue("stepUV", radius / output->width(), radius / output->height());
         vao.bind();
         gl->glDrawArrays(GL_TRIANGLES, 0, 3);
         vao.release();
+        if(sr){
+            gl->glActiveTexture(GL_TEXTURE1);
+            gl->glBindTexture(GL_TEXTURE_2D,0);
+            gl->glActiveTexture(GL_TEXTURE0);
+        }
         gl->glBindTexture(GL_TEXTURE_2D, 0);
         shader.release();
         return true;
@@ -129,6 +157,13 @@ class TextureRenderer final : public QQuickFramebufferObject::Renderer {
     float divider = 0;
     bool disabled = false;
     QSize source;
+    QSize display;
+    bool ai=false,crop=false;
+    double fps=30;
+    const bool instrument=!qEnvironmentVariableIsEmpty("CARMENTA_PROBE");
+    SuperResolution sr;
+    int reported=-1;
+    quint64 lastRequest=0;
     std::unique_ptr<ClarityPass> clarity;
     void bypass() {
         clarity.reset();
@@ -142,6 +177,10 @@ public:
         strength = video->strength();
         divider = float(video->divider());
         source = video->sourceSize();
+        display=video->displaySize;
+        ai=video->ai();
+        crop=video->crop;
+        fps=video->fps*video->rate;
     }
     ~TextureRenderer() override {
         if (context) {
@@ -185,9 +224,20 @@ public:
         mpv_render_param params[] = {{MPV_RENDER_PARAM_OPENGL_FBO, &target},
             {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &noWait}, {}};
         auto ok = mpv_render_context_render(context, params);
+        if(clarity)QQuickOpenGLUtils::resetOpenGLState();
+        const auto state=sr.run(dest->texture(),fbo->size(),source,display,crop,fps,request,
+                                ai && clarity && ok>=0);
+        if(state!=reported || request!=lastRequest) {
+            reported=state; lastRequest=request;
+            emit Video::bridge->aiState(state,request);
+        }
+        if(instrument && sr.sampleMs>=0)emit Video::bridge->inference(sr.sampleMs);
+        if(state==SuperResolution::Preparing && !source.isEmpty() && request){
+            // Paused video has no decoder wakeups to finish a pending GPU probe.
+            QTimer::singleShot(28,Video::bridge,&VideoBridge::redraw);
+        }
         if (clarity) {
-            QQuickOpenGLUtils::resetOpenGLState();
-            if (!clarity->draw(fbo, source, strength, divider)) {
+            if (ok<0 || !clarity->draw(fbo, source, strength, divider,state==SuperResolution::Running?&sr:nullptr)) {
                 bypass();
                 fbo->bind();
                 target.fbo = int(fbo->handle());
@@ -195,6 +245,7 @@ public:
             }
         }
         QQuickOpenGLUtils::resetOpenGLState();
+        if(ok<0 && request)emit Video::bridge->renderError(request);
         if (ok >= 0 && request && request != sent) {
             sent = request;
             emit Video::bridge->rendered(sent);
@@ -214,8 +265,14 @@ Video::Video() {
         if(w)w->installEventFilter(this);
     });
     connect(bridge,&VideoBridge::redraw,this,[this]{ update(); });
+    connect(bridge,&VideoBridge::aiState,this,[this](int value,quint64 request){
+        if(request==serial && stage!=value){stage=value;emit aiStatusChanged();}
+    },Qt::QueuedConnection);
     connect(bridge,&VideoBridge::glReady,this,&Video::glReady,Qt::QueuedConnection);
     connect(bridge,&VideoBridge::glError,this,&Video::glError,Qt::QueuedConnection);
+    connect(bridge,&VideoBridge::renderError,this,[this](quint64 request){
+        if(request==serial)emit renderError(request);
+    },Qt::QueuedConnection);
     connect(bridge,&VideoBridge::rendered,this,&Video::rendered,Qt::QueuedConnection);
     connect(bridge,&VideoBridge::clarityUnavailable,this,[this]{
         available=false;emit supportedChanged();update();
@@ -237,6 +294,9 @@ bool Video::eventFilter(QObject *watched, QEvent *event) {
         }
     }
     return QQuickFramebufferObject::eventFilter(watched,event);
+}
+void Video::setAi(bool value) {
+    if(aiOn!=value) {aiOn=value;emit aiChanged();update();}
 }
 void Video::setStrength(int value) {
     value=qBound(0,value,100);

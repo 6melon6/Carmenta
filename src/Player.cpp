@@ -121,6 +121,7 @@ void Player::bindEngine() {
     mpv_observe_property(m,3,"track-list",MPV_FORMAT_NODE);
     mpv_observe_property(m,4,"hwdec-current",MPV_FORMAT_STRING);
     mpv_observe_property(m,13,"video-out-params",MPV_FORMAT_NODE);
+    mpv_observe_property(m,14,"container-fps",MPV_FORMAT_DOUBLE);
     if(instrument) {
         mpv_observe_property(m,5,"pause",MPV_FORMAT_FLAG);
         mpv_observe_property(m,6,"frame-drop-count",MPV_FORMAT_INT64);
@@ -168,6 +169,9 @@ void Player::attach(Video* v) {
     connect(v,&Video::glError,this,[this]{
         fail("无法初始化 OpenGL，请检查显卡驱动",false);
     });
+    connect(v,&Video::renderError,this,[this](quint64 request){
+        if(request==state.generation && state.active())fail("画面渲染失败，请重试或检查显卡驱动",true);
+    });
 }
 void Player::systemMotion() {
     BOOL enabled=TRUE;
@@ -188,6 +192,7 @@ void Player::setReduced(bool v) { reduce=v;emit settings(); }
 void Player::setFill(bool value) {
     if(crop==value)return;
     crop=value;
+    if(view){view->crop=value;view->update();}
     set("panscan",crop?"1":"0");
     emit settings();
 }
@@ -197,7 +202,11 @@ void Player::setVolume(int v) {
     emit settings();
 }
 void Player::setMuted(bool v) { mute=v;set("mute",v?"yes":"no");emit settings(); }
-void Player::setSpeed(double v) { rate=qBound(.25,v,4.);set("speed",QByteArray::number(rate));emit settings(); }
+void Player::setSpeed(double v) {
+    rate=qBound(.25,v,4.);
+    if(view){view->rate=rate;view->update();}
+    set("speed",QByteArray::number(rate));emit settings();
+}
 void Player::stop() {
     state.stop();watchdog.stop();resetScrub();
     const char* c[]={"stop",nullptr};if(m)mpv_command_async(m,0,c);
@@ -209,7 +218,7 @@ void Player::retry(){if(hasMedia())issue(!preferHw);}
 void Player::play(QString file) {path=std::move(file);issue(!preferHw);}
 void Player::issue(bool software) {
     backgroundStart=false;
-    if(view)view->setSourceSize({});
+    if(view){view->setSourceSize({});view->displaySize={};view->fps=30;view->crop=crop;view->rate=rate;}
     state.begin(software);
     resetScrub();
     emit activating();
@@ -346,8 +355,13 @@ void Player::property(mpv_event_property* p) {
             return n && n->format==MPV_FORMAT_INT64?int(n->u.int64):0;
         };
         QSize size(readInt("w"),readInt("h"));
-        if(readInt("rotate")%180)size.transpose();
+        QSize display(readInt("dw"),readInt("dh"));
+        if(readInt("rotate")%180){size.transpose();display.transpose();}
+        view->displaySize=display;
         view->setSourceSize(size);
+    } else if(key=="container-fps" && view && p->format==MPV_FORMAT_DOUBLE) {
+        double fps=*static_cast<double*>(p->data);
+        if(std::isfinite(fps) && fps>0)view->fps=fps;
     } else if(instrument&&key=="path") {
         auto actual=QString::fromUtf8(*static_cast<char**>(p->data));
         emit measure("sameSource",actual==Library::nativePath(path)||QDir::fromNativeSeparators(actual)==path);
@@ -425,6 +439,8 @@ void Player::dispatch() {
             if(instrument&&state.active())emit measure("file-loaded",state.generation);
             if(state.active()) {
                 state.loaded=true;
+                mpv_get_property_async(m,state.generation,"video-out-params",MPV_FORMAT_NODE);
+                mpv_get_property_async(m,state.generation,"container-fps",MPV_FORMAT_DOUBLE);
                 if(instrument)mpv_get_property_async(m,state.generation,"file-size",MPV_FORMAT_INT64);
                 mpv_get_property_async(m,state.generation,"duration",MPV_FORMAT_DOUBLE);
                 mpv_get_property_async(m,state.generation,"track-list",MPV_FORMAT_NODE);
@@ -440,6 +456,8 @@ void Player::dispatch() {
                 emit decoding();
                 if(instrument)mpv_get_property_async(m,state.generation,"path",MPV_FORMAT_STRING);
                 mpv_get_property_async(m,state.generation,"hwdec-current",MPV_FORMAT_STRING);
+                mpv_get_property_async(m,state.generation,"video-out-params",MPV_FORMAT_NODE);
+                mpv_get_property_async(m,state.generation,"container-fps",MPV_FORMAT_DOUBLE);
                 if(view)view->requestFrame(state.generation);
             }
             break;

@@ -54,6 +54,17 @@ python -B tools/benchmark.py --exe $player --fixture .\qa-data\flat --mode quali
 
 为复查全屏只出现局部画面的问题，可对带有彩色边框的 30 秒 16∶9 动态测试视频单独运行 --mode screen。在测试目录放这一份视频即可。1、2 为播放及暂停，3、4 为暂停时全屏，5 为等比铺满，6 为恢复完整画面，7 为回到普通窗口，8 至 12 为全屏播放、增强和跳转，13 至 15 为再次切换窗口。阶段编号在 --verbose 输出中标为 screen。使用窗口级捕获检查四周边框，暂停时同一位置像素稳定，播放时动态区域有变化。不能仅凭时间进度和窗口状态判断画面已经更新。
 
+### AI 超分专项
+
+在单独文件夹中准备一段自制的 30 秒以上低分辨率测试片，例如 480×270、30 fps 的本地 H.264 MP4。只放一个视频，避免顺序影响结果。下列命令在全新测试配置中运行，不写入用户设置。
+
+~~~powershell
+python -B tools/benchmark.py --exe $player --fixture .\qa-data\low --mode ai --out ai.json --verbose
+python -B tools/benchmark.py --exe $player --fixture .\qa-data\low --mode aiMotion --out motion.json --verbose
+~~~
+
+ai 在暂停时依次检查普通增强、I 开启超分、C 对比、强力、E 原画和恢复。aiMotion 检查播放、跳转、进入全屏和返回窗口。查看 JSON 的 events 中 ai-state 和 ai-ms。状态 0 代表关闭，1 运行中，2 片源或放大倍率不适合，3 负载回退，4 设备不支持，5 准备中。ai-ms 仅为 GPU 执行网络的时间，单位为毫秒，不含解码、显示合成或驱动首次编译。还应检查跳转前后的 frame-drop-count 与 decoder-frame-drop-count，跳转可能清零计数。在可运行超分的设备上，给低清测试命令附加 --expect-ai 1 可检查各个阶段是否确实启用模型。用 1080p 片源和 --expect-ai 2 可以检查像素上限。脚本在检查失败时以非零代码退出。
+
 ### 额外的大文件和拖动回归
 
 预留至少 8 GiB 空间。生成脚本将编码一段带绝对时间码的 20 分钟 H.264 + AAC 视频，检查 4 GiB 之后关键帧的字节位置及片尾、片头、中段的随机访问。测试文件夹只能指向新建的合成数据。不要用私人媒体或已经存在的个人目录。

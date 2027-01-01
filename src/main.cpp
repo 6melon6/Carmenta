@@ -22,6 +22,11 @@
 #include <algorithm>
 #include <vector>
 
+extern "C" {
+    __declspec(dllexport) DWORD NvOptimusEnablement = 1;
+    __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+
 static double stamp() {
     static double freq=[](){ LARGE_INTEGER n;QueryPerformanceFrequency(&n);return double(n.QuadPart); }();
     LARGE_INTEGER n;QueryPerformanceCounter(&n);return n.QuadPart*1000./freq;
@@ -222,6 +227,7 @@ int main(int argc,char** argv) {
         w->setProperty("queueGrid",!test && prefs.value("queueGrid",false).toBool());
         w->setProperty("clarity",test?65:qBound(1,prefs.value("clarity",65).toInt(),100));
         w->setProperty("enhanced",!test && prefs.value("enhanced",false).toBool());
+        w->setProperty("aiRequested",!test && prefs.value("aiRequested",false).toBool());
         auto usable=w->screen()->availableGeometry();
         int width=test?1060:prefs.value("width",1120).toInt();
         int height=test?620:prefs.value("height",660).toInt();
@@ -241,6 +247,8 @@ int main(int argc,char** argv) {
         COLORREF col=RGB(16,18,22);DwmSetWindowAttribute(h,35,&col,sizeof(col));
         if(test){
             probe.window=w;
+            QObject::connect(&bridge,&VideoBridge::aiState,&probe,[&](int state,quint64){probe.mark("ai-state",state);});
+            QObject::connect(&bridge,&VideoBridge::inference,&probe,[&](double ms){probe.mark("ai-ms",ms);});
             if(probe.mode=="background"){
                 // A native timer keeps the scenario advancing when Qt Quick is suspended.
                 QTimer::singleShot(4000,w,[w]{w->showMinimized();});
@@ -280,6 +288,7 @@ int main(int argc,char** argv) {
             prefs.setValue("queueGrid",w->property("queueGrid"));
             prefs.setValue("enhanced",w->property("enhanced"));
             prefs.setValue("clarity",w->property("clarity"));
+            prefs.setValue("aiRequested",w->property("aiRequested"));
             prefs.setValue("fill",player.fill());
             prefs.setValue("volume",player.volume());prefs.setValue("muted",player.muted());
             prefs.setValue("hardware",player.hardware());prefs.setValue("reduced",player.reduced());

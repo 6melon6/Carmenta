@@ -34,6 +34,20 @@ Window {
     property alias queuePanel:qpanel
     property bool queueGrid:false
     property bool enhanced:false
+    property bool aiRequested:false
+    readonly property bool aiOn:aiRequested&&enhanced
+    readonly property int aiStatus:aiOn&&player.visibleFrame?video.aiStatus:0
+    readonly property string aiLabel:!aiOn?"关闭":!player.visibleFrame?"自动":
+        ["准备中","运行中","无需放大","流畅优先","设备不支持","准备中"][aiStatus]
+    function toggleAi(){
+        if(!qualityAvailable){toast("当前显卡无法启用增强");return}
+        if(aiOn)aiRequested=false
+        else {aiRequested=true;enhanced=true}
+    }
+    onAiStatusChanged:{
+        if(aiStatus===3)toast("显卡负载较高，已切回普通增强")
+        else if(aiStatus===4)toast("当前设备无法运行超分，已使用普通增强")
+    }
     property int clarity:65
     property bool comparing:false
     property real splitAt:.5
@@ -119,6 +133,7 @@ Window {
         click.stop()
         awake()
         let ctrl=(e.modifiers & Qt.ControlModifier)!==0
+        const plain=e.modifiers===Qt.NoModifier&&!browser.pathField.activeFocus&&!browser.searchInput.activeFocus
         let step=(e.modifiers & Qt.ShiftModifier)?1:5
         if(e.key===Qt.Key_Escape) {
             if(e.isAutoRepeat){e.accepted=true;return}
@@ -129,14 +144,23 @@ Window {
             else return
         } else if(e.key===Qt.Key_PageUp||(ctrl&&e.key===Qt.Key_Left))library.step(-1)
         else if(e.key===Qt.Key_PageDown||(ctrl&&e.key===Qt.Key_Right))library.step(1)
+        else if(plain&&(e.key===Qt.Key_A||e.key===Qt.Key_D)){
+            if(!e.isAutoRepeat)library.step(e.key===Qt.Key_A?-1:1)
+        }
         else if(e.key===Qt.Key_Space){if(!e.isAutoRepeat)toggle()}
         else if(e.key===Qt.Key_Left)player.seek(player.position-step)
         else if(e.key===Qt.Key_Right)player.seek(player.position+step)
-        else if(e.key===Qt.Key_Up||e.key===Qt.Key_Down){player.volume+=e.key===Qt.Key_Up?5:-5;toast("音量  "+player.volume+"%")}
+        else if(e.key===Qt.Key_Up||e.key===Qt.Key_Down||(plain&&(e.key===Qt.Key_W||e.key===Qt.Key_S))){
+            player.volume+=(e.key===Qt.Key_Up||e.key===Qt.Key_W)?5:-5
+            toast("音量  "+player.volume+"%")
+        }
         else if(e.key===Qt.Key_M){player.muted=!player.muted;toast(player.muted?"已静音":"已恢复声音")}
         else if(e.key===Qt.Key_F11 || (e.key===Qt.Key_F&&!ctrl&&!(e.modifiers&Qt.AltModifier)) ||
                 ((e.key===Qt.Key_Return || e.key===Qt.Key_Enter) && e.modifiers===Qt.AltModifier)){
             if(!e.isAutoRepeat)fullscreen()
+        }
+        else if(e.key===Qt.Key_I&&plain&&!gridOpen){
+            if(!e.isAutoRepeat){toggleAi();if(qualityAvailable)toast(aiOn?"AI 超分 · 自动":"普通增强")}
         }
         else if(e.key===Qt.Key_E&&!ctrl&&!gridOpen){
             if(!e.isAutoRepeat){toggleClarity();if(qualityAvailable)toast(enhanced?"画质增强  "+clarity+"%":"原画")}
@@ -194,6 +218,7 @@ Window {
             id:video;objectName:"video";visible:player.prepared
             width:player.hasMedia?base.width:2;height:player.hasMedia?base.height:2
             strength:win.enhanced&&supported&&player.hasMedia?win.clarity:0
+            ai:win.aiOn&&supported&&player.visibleFrame
             divider:win.comparing?win.splitAt:0
             onSupportedChanged:if(!supported && win.enhanced){
                 win.enhanced=false;win.comparing=false;win.toast("显卡暂不支持增强，已恢复原画")
@@ -236,7 +261,7 @@ Window {
                         required property int index
                         x:index?13:-73;y:win.controls?71:20;width:60;height:28;radius:8;color:index?"#e68de6c1":"#dc13181e"
                         Text {anchors.centerIn:parent;font.pixelSize:13;font.weight:Font.DemiBold
-                            text:parent.index?"增强":"原画";color:parent.index?"#10271e":"white"}
+                            text:parent.index?(win.aiStatus===1?"AI 2×":"增强"):"原画";color:parent.index?"#10271e":"white"}
                     }
                 }
                 MouseArea {
@@ -264,7 +289,7 @@ Window {
             Text {anchors.horizontalCenter:parent.horizontalCenter;font.pixelSize:17;color:"#e1e6eb";text:player.fault||"播放结束"}
             Row {anchors.horizontalCenter:parent.horizontalCenter;spacing:10
                 JBtn {accent:true;icon:"refresh";label:player.fault?"重试":"重播";onClicked:player.retry()}
-                JBtn {paint:true;icon:"next";label:"下一项";enabled:library.canNext;onClicked:library.step(1)}
+                JBtn {paint:true;icon:"next";label:"下一项";tip:"下一项  D / PageDown";enabled:library.canNext;onClicked:library.step(1)}
             }
         }
         Text {anchors.centerIn:parent;visible:win.loading;text:"正在打开…";color:"#a3abb5";font.pixelSize:14}
@@ -284,7 +309,7 @@ Window {
                     tip:player.fill?"恢复完整画面  Z":"等比铺满，裁切边缘  Z";onClicked:{
                         player.fill=!player.fill;win.toast(player.fill?"等比铺满 · 裁切边缘":"完整画面 · 保持比例")
                     }}
-                JBtn {icon:"clarity";label:win.comparing?"结束对比":"画质";size:19;selected:win.enhanced;visible:player.hasMedia
+                JBtn {icon:"clarity";label:win.comparing?"结束对比":win.aiStatus===1?"AI 2×":"画质";size:19;selected:win.enhanced;visible:player.hasMedia
                     tip:win.comparing?"结束对比  C":"画质增强  E";onClicked:win.comparing?win.compare():win.open("quality")}
                 JBtn {icon:"keys";size:21;tip:"快捷键  F1";onClicked:win.open("keys")}
                 JBtn {icon:"settings";size:20;tip:"设置";onClicked:win.open("settings")}
@@ -309,7 +334,7 @@ Window {
                         Text {anchors.centerIn:parent;color:"white";font.pixelSize:12;text:win.stamp(bar.hoverValue*player.duration)}}
                 }
                 Row {x:win.wide?19:11;y:38;spacing:win.wide?5:1
-                    JBtn {icon:player.muted||!player.volume?"muted":"volume";tip:"静音  M";size:21;onClicked:player.muted=!player.muted}
+                    JBtn {icon:player.muted||!player.volume?"muted":"volume";tip:"静音  M    音量增减  W / S";size:21;onClicked:player.muted=!player.muted}
                     SliderBar {id:volumeBar;width:win.wide?85:52;value:player.muted?0:player.volume/100
                         onChange:(f,done)=>{player.volume=Math.round(f*100);win.awake()}}
                     Item {width:win.wide?11:3;height:1}
@@ -318,11 +343,11 @@ Window {
                 }
                 Row {
                     anchors.horizontalCenter:parent.horizontalCenter;y:31;spacing:win.wide?16:6
-                    JBtn {anchors.verticalCenter:parent.verticalCenter;icon:"prev";size:23;tip:"上一项  PageUp";enabled:library.canPrevious;onClicked:library.step(-1)}
+                    JBtn {anchors.verticalCenter:parent.verticalCenter;icon:"prev";size:23;tip:"上一项  A / PageUp";enabled:library.canPrevious;onClicked:library.step(-1)}
                     JBtn {id:playButton;width:48;height:48;rounding:24;accent:true;size:24;icon:"play";morph:playMorph.value
                         tip:win.playing?"暂停  Space":"播放  Space";onClicked:win.toggle()
                         Spring{id:playMorph;target:win.playing?1:0;reduced:win.reduced}}
-                    JBtn {anchors.verticalCenter:parent.verticalCenter;icon:"next";size:23;tip:"下一项  PageDown";enabled:library.canNext;onClicked:library.step(1)}
+                    JBtn {anchors.verticalCenter:parent.verticalCenter;icon:"next";size:23;tip:"下一项  D / PageDown";enabled:library.canNext;onClicked:library.step(1)}
                 }
                 Row {anchors.right:parent.right;anchors.rightMargin:win.wide?20:12;y:38;spacing:win.wide?8:1
                     JBtn {label:player.speed+"×";width:56;tip:"播放速度";onClicked:win.open("speed")}
@@ -338,7 +363,7 @@ Window {
             Rectangle {
                 id:qualityCard;objectName:"qualityCard"
                 anchors.right:parent.right;anchors.rightMargin:18;y:win.height<465?15:60
-                width:334;height:294;radius:18;color:"#fa191c21";border.color:"#42474d"
+                width:334;height:356;radius:18;color:"#fa191c21";border.color:"#42474d"
                 MouseArea {anchors.fill:parent}
                 Text {x:20;y:16;text:"画质增强";font.pixelSize:18;font.weight:Font.DemiBold;color:"#f4f7f8"}
                 JBtn {x:parent.width-48;y:10;icon:"close";tip:"关闭  Esc";onClicked:win.closePane()}
@@ -362,10 +387,32 @@ Window {
                     Keys.onLeftPressed:if(win.enhanced){if(win.clarity<=5)win.toggleClarity();else win.setClarity(win.clarity-5)}
                     Keys.onRightPressed:win.setClarity(win.enhanced?win.clarity+5:5)
                 }
-                Text {x:20;y:177;width:parent.width-40;color:"#aeb6be";font.pixelSize:13;lineHeight:1.25;wrapMode:Text.Wrap
-                    text:!win.qualityAvailable?"显卡不支持增强，已使用原画。":win.clarity>75&&win.enhanced?
-                        "适合模糊视频。若噪点明显，请调低强度。":"实时增强轮廓与纹理，保留原视频。\n按 E 切换原画和增强。"}
-                JBtn {x:18;y:234;width:parent.width-36;height:42;accent:true;label:"左右对比    C"
+                Rectangle {
+                    id:aiButton;x:18;y:179;width:parent.width-36;height:53;radius:12
+                    color:win.aiOn?"#203b33":"#282c32"
+                    border.color:activeFocus?"#8de6c1":"transparent"
+                    enabled:win.qualityAvailable;activeFocusOnTab:true
+                    Accessible.name:"AI 超分辨率";Accessible.role:Accessible.CheckBox;Accessible.checked:win.aiOn
+                    Accessible.onPressAction:win.toggleAi()
+                    Keys.onReturnPressed:win.toggleAi()
+                    Keys.onSpacePressed:win.toggleAi()
+                    Glyph {x:12;y:16;width:21;height:21;shape:"clarity";ink:win.aiOn?"#8de6c1":"#c8cfd6"}
+                    Text {x:41;anchors.verticalCenter:parent.verticalCenter;text:"AI 超分辨率";font.pixelSize:14;font.weight:Font.DemiBold;color:"#f3f7f5"}
+                    Text {anchors.right:parent.right;anchors.rightMargin:68;anchors.verticalCenter:parent.verticalCenter
+                        text:win.aiStatus===1?"2× 运行中":win.aiLabel;font.pixelSize:12;color:win.aiStatus===1?"#8de6c1":"#b0bcc1"}
+                    Rectangle {x:parent.width-55;y:14;width:42;height:24;radius:12;color:win.aiOn?"#8de6c1":"#50565e"
+                        Spring {id:aiKnob;target:win.aiOn?1:0;reduced:win.reduced}
+                        Rectangle {x:4+18*aiKnob.value;y:4;width:16;height:16;radius:8;color:win.aiOn?"#152b23":"#edf0f3"}}
+                    MouseArea {anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:win.toggleAi()}
+                }
+                Text {x:20;y:243;width:parent.width-40;color:"#aeb6be";font.pixelSize:13;lineHeight:1.24;wrapMode:Text.Wrap
+                    text:!win.qualityAvailable?"显卡不支持增强，已使用原画。":
+                        win.aiStatus===2?"当前片源分辨率较高或窗口放大不足，已使用普通增强。":
+                        win.aiStatus===3?"为保持播放流畅，本片暂用普通增强。降低倍速或重新开启可再试。":
+                        win.aiStatus===4?"显卡或驱动暂不支持 AI 超分，已使用普通增强。":
+                        win.aiStatus===1?"正在本机重建 2 倍亮度细节。\n若纹理过重，可调低清晰度。":
+                        "自动放大低清视频，显卡繁忙时优先流畅。\n按 I 切换 AI 超分，按 E 切换原画。"}
+                JBtn {x:18;y:296;width:parent.width-36;height:42;accent:true;label:"左右对比    C"
                     enabled:player.visibleFrame&&win.qualityAvailable;onClicked:win.compare()}
             }
         }

@@ -42,7 +42,7 @@ Item {
                     onToggle:if(!player.systemReduced)player.reduced=!player.reduced}
                 Choice {icon:"keys";label:"查看快捷键";onClicked:prefs.navigate("keys")}
                 Choice {icon:"stop";label:"停止播放";enabled:player.hasMedia;onClicked:{player.stop();prefs.dismiss()}}
-                Title {text:"Carmenta   1.2.0    ·    不保存历史、队列和进度"}
+                Title {text:"Carmenta   1.3.0    ·    不保存历史、队列和进度"}
             }
             Column {
                 visible:prefs.page==="speed";spacing:10
@@ -68,10 +68,11 @@ Item {
             Column {
                 visible:prefs.page==="keys";spacing:2
                 Repeater {model:[["播放 / 暂停","Space"],["后退 / 前进 5 秒","←   →"],["后退 / 前进 1 秒","Shift + ← / →"],
-                    ["调节音量","↑   ↓"],["静音","M"],["上一项","PageUp / Ctrl + ←"],["下一项","PageDown / Ctrl + →"],
+                    ["提高音量 5%","W / ↑"],["降低音量 5%","S / ↓"],["静音","M"],
+                    ["上一项","A / PageUp / Ctrl + ←"],["下一项","D / PageDown / Ctrl + →"],
                     ["切换全屏","双击 / F / F11 / Alt + Enter"],["返回 / 退出全屏","Esc"],
                     ["完整画面 / 等比铺满","Z"],
-                    ["切换画质增强","E"],["原画与增强对比","C"],["浏览文件夹","B / O"],["播放队列","Q"],["快捷键","F1"],
+                    ["切换画质增强","E"],["AI 超分辨率","I"],["原画与增强对比","C"],["浏览文件夹","B / O"],["播放队列","Q"],["快捷键","F1"],
                     ["浏览 · 路径 / 搜索","Ctrl + L / Ctrl + F"],["浏览 · 返回 / 上级","Alt + ← / Backspace"],["刷新 / 仅加入","F5 / Insert"],
                     ["队列 · 选择 / 播放","↑ ↓ / Enter"],["队列 · 上下移动","Alt + ↑ / ↓"],["方格 · 左右移动","Alt + ← / →"],["队列 · 移至首尾","Ctrl + Home / End"],
                     ["队列 · 设为下一项 / 移除","N / Delete"]]

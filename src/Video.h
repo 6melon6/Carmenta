@@ -11,8 +11,11 @@ class VideoBridge : public QObject {
 public:
     std::atomic_bool pending{};
 signals:
+    void aiState(int state,quint64 serial);
+    void inference(double milliseconds);
     void redraw();
     void rendered(quint64 serial);
+    void renderError(quint64 serial);
     void glError();
     void glReady();
     void clarityUnavailable();
@@ -24,6 +27,8 @@ class Video : public QQuickFramebufferObject {
     Q_PROPERTY(int strength READ strength WRITE setStrength NOTIFY tuningChanged)
     Q_PROPERTY(double divider READ divider WRITE setDivider NOTIFY tuningChanged)
     Q_PROPERTY(bool supported READ supported NOTIFY supportedChanged)
+    Q_PROPERTY(bool ai READ ai WRITE setAi NOTIFY aiChanged)
+    Q_PROPERTY(int aiStatus READ aiStatus NOTIFY aiStatusChanged)
 public:
     static inline std::atomic<mpv_handle*> engine{nullptr};
     static inline VideoBridge* bridge = nullptr;
@@ -33,6 +38,12 @@ public:
     int strength() const { return amount; }
     double divider() const { return split; }
     bool supported() const { return available; }
+    bool ai() const { return aiOn; }
+    int aiStatus() const {return stage;}
+    void setAi(bool value);
+    QSize displaySize;
+    bool crop = false;
+    double fps=30, rate=1;
     void setStrength(int value);
     void setDivider(double value);
     void setSourceSize(QSize size);
@@ -41,12 +52,17 @@ public:
     quint64 serial = 0;
 signals:
     void rendered(quint64 serial);
+    void renderError(quint64 serial);
     void glError();
     void glReady();
     void tuningChanged();
     void supportedChanged();
+    void aiChanged();
+    void aiStatusChanged();
 private:
     bool available = true;
+    bool aiOn=false;
+    int stage=0;
     int amount = 0;
     double split = 0;
     QSize source;

@@ -50,7 +50,7 @@ foreach ($name in 'README.md','LICENSE','LICENSE.md') {
 foreach ($dir in 'licenses','docs') {
     if (Test-Path -LiteralPath "$source\$dir" -PathType Container) {
         foreach ($doc in Get-ChildItem -LiteralPath "$source\$dir" -File) {
-            if ($dir -eq 'licenses' -or $doc.Extension -in '.md','.txt' -or $doc.Name -eq 'queue-grid.png') {
+            if ($dir -eq 'licenses' -or $doc.Extension -in '.md','.txt' -or $doc.Name -in 'queue-grid.png','ai-compare.png') {
                 $files["$dir/$($doc.Name)"] = $doc.FullName
             }
         }

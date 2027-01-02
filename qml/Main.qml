@@ -22,6 +22,7 @@ Window {
     onPanelChanged:{
         click.stop()
         if(panel==="browser")player.prepare()
+        if(panel==="quality")Qt.callLater(()=>{if(win.panel==="quality")qualityCard.forceActiveFocus()})
     }
     function placeCaptions(){
         if(player.hasMedia)player.subtitleOffset(controls?Math.ceil(9000/Math.max(400,height)):0)
@@ -33,12 +34,49 @@ Window {
     property alias browser:browser
     property alias queuePanel:qpanel
     property bool queueGrid:false
+    property bool editingName:false
+    property string nameError:""
+    property string fileSuffix:""
+    readonly property alias nameEditor:renameInput
+    readonly property alias nameLabel:movieTitle
+    function beginRename(){
+        if(!player.visibleFrame || player.renaming || panel || bar.dragging || editingName)return
+        click.stop()
+        hint.visible=false;toastTimer.stop()
+        const dot=player.name.lastIndexOf(".")
+        if(dot<0)return
+        fileSuffix=player.name.slice(dot)
+        renameInput.text=player.name.slice(0,dot)
+        nameError=""
+        editingName=true;awake()
+        renameInput.forceActiveFocus();renameInput.selectAll()
+    }
+    function endRename(){
+        if(!editingName)return
+        editingName=false
+        renameInput.text="";nameError="";fileSuffix=""
+        base.forceActiveFocus();awake()
+    }
+    function saveName(){
+        if(!editingName || player.renaming || renameInput.inputMethodComposing)return
+        if(renameInput.text+fileSuffix===player.name){endRename();return}
+        nameError=""
+        player.renameVideo(renameInput.text)
+    }
     property bool enhanced:false
     property bool aiRequested:false
+    property bool animationModel:false
+    readonly property string aiModelName:animationModel?"动画":"实拍"
     readonly property bool aiOn:aiRequested&&enhanced
     readonly property int aiStatus:aiOn&&player.visibleFrame?video.aiStatus:0
-    readonly property string aiLabel:!aiOn?"关闭":!player.visibleFrame?"自动":
-        ["准备中","运行中","无需放大","流畅优先","设备不支持","准备中"][aiStatus]
+    readonly property string aiLabel:!aiOn?"关闭":!player.visibleFrame?"待播放":
+        ["准备中",aiModelName+" 2×","无需放大","流畅优先","设备不支持","准备中"][aiStatus]
+    function selectModel(art){
+        if(!qualityAvailable)return
+        animationModel=art
+        aiRequested=true
+        enhanced=true
+    }
     function toggleAi(){
         if(!qualityAvailable){toast("当前显卡无法启用增强");return}
         if(aiOn)aiRequested=false
@@ -73,6 +111,8 @@ Window {
         queueGrid=useGrid; qpanel.forceActiveFocus();Qt.callLater(qpanel.locate)
     }
     property alias bar:bar
+    readonly property alias qualityButton:qualityTool
+    readonly property alias qualityPanel:qualityCard
     function open(which){
         panel=panel===which?"":which
         hint.visible=false
@@ -132,6 +172,10 @@ Window {
     function handle(e) {
         click.stop()
         awake()
+        if(editingName){
+            if(e.key===Qt.Key_Escape&&!player.renaming&&!renameInput.inputMethodComposing)endRename()
+            e.accepted=true;return
+        }
         let ctrl=(e.modifiers & Qt.ControlModifier)!==0
         const plain=e.modifiers===Qt.NoModifier&&!browser.pathField.activeFocus&&!browser.searchInput.activeFocus
         let step=(e.modifiers & Qt.ShiftModifier)?1:5
@@ -142,6 +186,8 @@ Window {
             else if(comparing)compare()
             else if(full)fullscreen()
             else return
+        } else if(e.key===Qt.Key_F2&&plain&&!panel){
+            if(!e.isAutoRepeat)beginRename()
         } else if(e.key===Qt.Key_PageUp||(ctrl&&e.key===Qt.Key_Left))library.step(-1)
         else if(e.key===Qt.Key_PageDown||(ctrl&&e.key===Qt.Key_Right))library.step(1)
         else if(plain&&(e.key===Qt.Key_A||e.key===Qt.Key_D)){
@@ -160,7 +206,7 @@ Window {
             if(!e.isAutoRepeat)fullscreen()
         }
         else if(e.key===Qt.Key_I&&plain&&!gridOpen){
-            if(!e.isAutoRepeat){toggleAi();if(qualityAvailable)toast(aiOn?"AI 超分 · 自动":"普通增强")}
+            if(!e.isAutoRepeat){toggleAi();if(qualityAvailable&&panel!=="quality")toast(aiOn?"AI 超分 · "+aiModelName:"普通增强")}
         }
         else if(e.key===Qt.Key_E&&!ctrl&&!gridOpen){
             if(!e.isAutoRepeat){toggleClarity();if(qualityAvailable)toast(enhanced?"画质增强  "+clarity+"%":"原画")}
@@ -191,7 +237,7 @@ Window {
             awake()
         }
     }
-    Timer {id:fadeTimer;interval:2050;onTriggered:if(win.playing&&!win.panel&&!bar.dragging&&!volumeBar.dragging){
+    Timer {id:fadeTimer;interval:2050;onTriggered:if(win.playing&&!win.panel&&!win.editingName&&!bar.dragging&&!volumeBar.dragging){
         hint.visible=false
         win.controls=false
     }}
@@ -201,7 +247,13 @@ Window {
         target:player
         function onStatus(){
             if(player.phase!==1){win.loading=false;loadingTimer.stop()}
-            if(!player.visibleFrame)win.comparing=false
+            if(!player.visibleFrame){win.comparing=false;if(win.editingName)win.endRename()}
+        }
+        function onRenameResult(problem){
+            if(problem){
+                if(win.editingName){win.nameError=problem;renameInput.forceActiveFocus()}
+                else win.toast(problem)
+            }else{win.endRename();win.toast("文件已重命名")}
         }
         function onActivating(){click.stop();if(bar.dragging)bar.cancelDrag();win.loading=false;loadingTimer.restart();win.awake();win.placeCaptions()}
         function onNotice(message){win.toast(message)}
@@ -219,6 +271,7 @@ Window {
             width:player.hasMedia?base.width:2;height:player.hasMedia?base.height:2
             strength:win.enhanced&&supported&&player.hasMedia?win.clarity:0
             ai:win.aiOn&&supported&&player.visibleFrame
+            animationModel:win.animationModel
             divider:win.comparing?win.splitAt:0
             onSupportedChanged:if(!supported && win.enhanced){
                 win.enhanced=false;win.comparing=false;win.toast("显卡暂不支持增强，已恢复原画")
@@ -261,7 +314,7 @@ Window {
                         required property int index
                         x:index?13:-73;y:win.controls?71:20;width:60;height:28;radius:8;color:index?"#e68de6c1":"#dc13181e"
                         Text {anchors.centerIn:parent;font.pixelSize:13;font.weight:Font.DemiBold
-                            text:parent.index?(win.aiStatus===1?"AI 2×":"增强"):"原画";color:parent.index?"#10271e":"white"}
+                            text:parent.index?(win.aiStatus===1?win.aiModelName+" 2×":"增强"):"原画";color:parent.index?"#10271e":"white"}
                     }
                 }
                 MouseArea {
@@ -301,16 +354,31 @@ Window {
             MouseArea {width:parent.width;height:60;visible:player.visibleFrame}
             Row {x:18;y:14;spacing:8
                 JBtn {icon:"folder";size:20;tip:"浏览文件夹  B";visible:player.hasMedia;onClicked:win.open("browser")}
-                Text {height:36;width:win.width-320;verticalAlignment:Text.AlignVCenter;visible:player.hasMedia
-                    text:player.name;color:"#f7f9f9";font.pixelSize:14;font.weight:Font.Medium;elide:Text.ElideMiddle;textFormat:Text.PlainText}
+                Text {
+                    id:movieTitle
+                    height:36;width:Math.min(implicitWidth+6,win.width-332);verticalAlignment:Text.AlignVCenter
+                    visible:player.hasMedia&&!win.editingName
+                    text:player.name;color:titleHit.containsMouse?"#a0ebce":"#f7f9f9"
+                    font.pixelSize:14;font.weight:Font.Medium;elide:Text.ElideMiddle;textFormat:Text.PlainText
+                    Accessible.role:Accessible.Button;Accessible.name:"重命名视频";Accessible.onPressAction:win.beginRename()
+                    MouseArea {
+                        id:titleHit;anchors.fill:parent;hoverEnabled:true;enabled:player.visibleFrame
+                        cursorShape:Qt.PointingHandCursor
+                        onEntered:win.showHint(movieTitle,"双击重命名文件    F2")
+                        onExited:win.hideHint(movieTitle)
+                        onPressed:{click.stop();win.awake()}
+                        onDoubleClicked:win.beginRename()
+                    }
+                }
             }
             Row {anchors.right:parent.right;anchors.rightMargin:20;y:14;spacing:5
                 JBtn {icon:"fit";selected:player.fill;visible:player.hasMedia
                     tip:player.fill?"恢复完整画面  Z":"等比铺满，裁切边缘  Z";onClicked:{
                         player.fill=!player.fill;win.toast(player.fill?"等比铺满 · 裁切边缘":"完整画面 · 保持比例")
                     }}
-                JBtn {icon:"clarity";label:win.comparing?"结束对比":win.aiStatus===1?"AI 2×":"画质";size:19;selected:win.enhanced;visible:player.hasMedia
-                    tip:win.comparing?"结束对比  C":"画质增强  E";onClicked:win.comparing?win.compare():win.open("quality")}
+                JBtn {id:qualityTool;icon:"clarity";label:win.comparing?"结束对比":win.aiStatus===1?"AI 2×":"画质";size:19;selected:win.enhanced;visible:player.hasMedia
+                    tip:win.comparing?"结束对比  C":win.aiStatus===1?win.aiModelName+"超分 2×    设置画质":"画质增强  E    AI 超分  I"
+                    onClicked:win.comparing?win.compare():win.open("quality")}
                 JBtn {icon:"keys";size:21;tip:"快捷键  F1";onClicked:win.open("keys")}
                 JBtn {icon:"settings";size:20;tip:"设置";onClicked:win.open("settings")}
             }
@@ -362,13 +430,14 @@ Window {
             MouseArea {anchors.fill:parent;onClicked:win.closePane()}
             Rectangle {
                 id:qualityCard;objectName:"qualityCard"
-                anchors.right:parent.right;anchors.rightMargin:18;y:win.height<465?15:60
-                width:334;height:356;radius:18;color:"#fa191c21";border.color:"#42474d"
+                anchors.right:parent.right;anchors.rightMargin:18;y:Math.min(60,win.height-height-10)
+                width:334;height:378;radius:18;color:"#fa191c21";border.color:"#42474d"
                 MouseArea {anchors.fill:parent}
-                Text {x:20;y:16;text:"画质增强";font.pixelSize:18;font.weight:Font.DemiBold;color:"#f4f7f8"}
-                JBtn {x:parent.width-48;y:10;icon:"close";tip:"关闭  Esc";onClicked:win.closePane()}
+                Text {x:20;y:14;text:"画质增强";font.pixelSize:18;font.weight:Font.DemiBold;color:"#f4f7f8"}
+                JBtn {id:qualityClose;x:parent.width-48;y:8;icon:"close";tip:"关闭  Esc";onClicked:win.closePane()
+                    KeyNavigation.backtab:compareButton.enabled?compareButton:artChoice}
                 Row {
-                    x:18;y:58;spacing:6
+                    x:18;y:52;spacing:6
                     Repeater {model:["原画","柔和","清晰","强力"]
                         JBtn {required property int index;required property string modelData
                             width:70;height:38;paint:true;label:modelData
@@ -378,42 +447,83 @@ Window {
                         }
                     }
                 }
-                Text {x:20;y:116;text:"清晰度";font.pixelSize:13;color:"#eef1f3"}
-                Text {anchors.right:parent.right;anchors.rightMargin:20;y:116;text:win.enhanced?win.clarity+"%":"已关闭"
+                Text {x:20;y:102;text:"清晰度";font.pixelSize:13;color:"#eef1f3"}
+                Text {anchors.right:parent.right;anchors.rightMargin:20;y:102;text:win.enhanced?win.clarity+"%":"已关闭"
                     font.pixelSize:13;color:win.enhanced?"#8de6c1":"#a3abb5"}
-                SliderBar {x:23;y:137;width:parent.width-46;value:win.enhanced?win.clarity/100:0
+                SliderBar {x:23;y:120;width:parent.width-46;value:win.enhanced?win.clarity/100:0
                     enabled:win.qualityAvailable;activeFocusOnTab:true;Accessible.name:"清晰度"
+                    Rectangle {anchors.fill:parent;visible:parent.activeFocus;radius:9;color:"transparent";border.color:"#aeefd9"}
                     onChange:(f,done)=>{if(f<.005){if(win.enhanced)win.toggleClarity()}else win.setClarity(f*100)}
                     Keys.onLeftPressed:if(win.enhanced){if(win.clarity<=5)win.toggleClarity();else win.setClarity(win.clarity-5)}
                     Keys.onRightPressed:win.setClarity(win.enhanced?win.clarity+5:5)
                 }
                 Rectangle {
-                    id:aiButton;x:18;y:179;width:parent.width-36;height:53;radius:12
-                    color:win.aiOn?"#203b33":"#282c32"
+                    x:18;y:160;width:parent.width-36;height:102;radius:13
+                    color:win.aiOn?"#1c302c":"#25292f"
+                    border.color:win.aiOn?"#304d44":"#30343a"
+                }
+                Rectangle {
+                    id:aiButton;x:18;y:160;width:parent.width-36;height:48;radius:12
+                    color:"transparent"
                     border.color:activeFocus?"#8de6c1":"transparent"
                     enabled:win.qualityAvailable;activeFocusOnTab:true
                     Accessible.name:"AI 超分辨率";Accessible.role:Accessible.CheckBox;Accessible.checked:win.aiOn
+                    Accessible.description:win.aiLabel
                     Accessible.onPressAction:win.toggleAi()
-                    Keys.onReturnPressed:win.toggleAi()
-                    Keys.onSpacePressed:win.toggleAi()
-                    Glyph {x:12;y:16;width:21;height:21;shape:"clarity";ink:win.aiOn?"#8de6c1":"#c8cfd6"}
+                    Keys.onReturnPressed:e=>{if(!e.isAutoRepeat)win.toggleAi()}
+                    Keys.onEnterPressed:e=>{if(!e.isAutoRepeat)win.toggleAi()}
+                    Keys.onSpacePressed:e=>{if(!e.isAutoRepeat)win.toggleAi()}
+                    Glyph {x:12;y:13;width:21;height:21;shape:"clarity";ink:win.aiOn?"#8de6c1":"#c8cfd6"}
                     Text {x:41;anchors.verticalCenter:parent.verticalCenter;text:"AI 超分辨率";font.pixelSize:14;font.weight:Font.DemiBold;color:"#f3f7f5"}
                     Text {anchors.right:parent.right;anchors.rightMargin:68;anchors.verticalCenter:parent.verticalCenter
-                        text:win.aiStatus===1?"2× 运行中":win.aiLabel;font.pixelSize:12;color:win.aiStatus===1?"#8de6c1":"#b0bcc1"}
-                    Rectangle {x:parent.width-55;y:14;width:42;height:24;radius:12;color:win.aiOn?"#8de6c1":"#50565e"
+                        text:win.aiLabel;font.pixelSize:12;color:win.aiStatus===1?"#8de6c1":"#b0bcc1"}
+                    Rectangle {x:parent.width-55;y:12;width:42;height:24;radius:12;color:win.aiOn?"#8de6c1":"#50565e"
                         Spring {id:aiKnob;target:win.aiOn?1:0;reduced:win.reduced}
                         Rectangle {x:4+18*aiKnob.value;y:4;width:16;height:16;radius:8;color:win.aiOn?"#152b23":"#edf0f3"}}
                     MouseArea {anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:win.toggleAi()}
                 }
-                Text {x:20;y:243;width:parent.width-40;color:"#aeb6be";font.pixelSize:13;lineHeight:1.24;wrapMode:Text.Wrap
+                Rectangle {
+                    x:27;y:209;width:parent.width-54;height:44;radius:11;color:"#101518"
+                    enabled:win.qualityAvailable
+                    component ModelChoice: JBtn {
+                        required property bool art
+                        readonly property bool chosen:win.animationModel===art
+                        width:135;height:36;y:4;rounding:8
+                        label:art?"动画":"实拍"
+                        selected:chosen&&win.aiOn
+                        paint:chosen
+                        icon:chosen?"check":"";size:16
+                        ink:selected?"#9cf3ce":chosen?"#f1f3f6":"#b4bfc5"
+                        Accessible.role:Accessible.RadioButton
+                        Accessible.name:label+"超分模型"
+                        Accessible.checked:chosen
+                        onClicked:win.selectModel(art)
+                        Keys.onSpacePressed:e=>{if(!e.isAutoRepeat)clicked()}
+                    }
+                    ModelChoice {id:liveChoice;x:4;art:false}
+                    ModelChoice {id:artChoice;x:141;art:true
+                        KeyNavigation.tab:compareButton.enabled?compareButton:qualityClose}
+                    Keys.onPressed:e=>{
+                        if(e.modifiers!==Qt.NoModifier || (e.key!==Qt.Key_Left&&e.key!==Qt.Key_Right))return
+                        const choice=e.key===Qt.Key_Right?artChoice:liveChoice
+                        choice.forceActiveFocus(Qt.TabFocusReason)
+                        choice.clicked()
+                        e.accepted=true
+                    }
+                }
+                Text {x:20;y:273;width:parent.width-40;color:"#b4bfc5";font.pixelSize:13;lineHeight:1.20;wrapMode:Text.Wrap
                     text:!win.qualityAvailable?"显卡不支持增强，已使用原画。":
-                        win.aiStatus===2?"当前片源分辨率较高或窗口放大不足，已使用普通增强。":
-                        win.aiStatus===3?"为保持播放流畅，本片暂用普通增强。降低倍速或重新开启可再试。":
-                        win.aiStatus===4?"显卡或驱动暂不支持 AI 超分，已使用普通增强。":
-                        win.aiStatus===1?"正在本机重建 2 倍亮度细节。\n若纹理过重，可调低清晰度。":
-                        "自动放大低清视频，显卡繁忙时优先流畅。\n按 I 切换 AI 超分，按 E 切换原画。"}
-                JBtn {x:18;y:296;width:parent.width-36;height:42;accent:true;label:"左右对比    C"
-                    enabled:player.visibleFrame&&win.qualityAvailable;onClicked:win.compare()}
+                        !win.aiOn?"选择实拍或动画，即可开启 AI 超分。\n按 I 切换超分，按 E 切换原画。":
+                        !player.visibleFrame?"已选择"+win.aiModelName+"模型。\n播放低清视频时将自动尝试 2× 超分。":
+                        win.aiStatus===2?"片源分辨率较高或画面放大不足。\n当前使用普通增强。":
+                        win.aiStatus===3?"为保持流畅，已切回普通增强。\n可降低倍速或重新开启 AI 超分。":
+                        win.aiStatus===4?"当前设备无法运行 AI 超分。\n已切回普通增强。":
+                        win.aiStatus!==1?"正在准备"+win.aiModelName+"模型…":
+                        win.animationModel?"动画模型重点增强线条和色块边缘。\n若轮廓过重，可调低清晰度。":
+                        "实拍模型重点增强人物与景物纹理。\n若噪点明显，可调低清晰度。"}
+                JBtn {id:compareButton;x:18;y:320;width:parent.width-36;height:42;accent:true;label:"左右对比    C"
+                    enabled:player.visibleFrame&&win.qualityAvailable;onClicked:win.compare()
+                    KeyNavigation.tab:qualityClose}
             }
         }
         Pane {
@@ -450,8 +560,53 @@ Window {
                 onPickSub:{win.open("browser");browser.subMode=true}
                 onNavigate:page=>win.panel=page}
         }
+        Item {
+            anchors.fill:parent;visible:win.editingName
+            MouseArea {anchors.fill:parent;onClicked:if(!player.renaming)win.endRename()}
+            Rectangle {
+                x:52;y:8;width:Math.min(496,win.width-78);height:84;radius:14
+                color:"#fa191d22";border.color:"#42484e"
+                MouseArea {anchors.fill:parent}
+                Rectangle {
+                    x:9;y:8;height:38;width:parent.width-117;radius:9;color:"#101418"
+                    border.color:win.nameError?"#f39587":"#8de6c1"
+                    TextInput {
+                        id:renameInput
+                        anchors.left:parent.left;anchors.leftMargin:11;anchors.right:suffix.left;anchors.rightMargin:7
+                        height:parent.height;maximumLength:256
+                        verticalAlignment:TextInput.AlignVCenter;font.pixelSize:14;color:"#f5f8fa"
+                        clip:true;selectByMouse:true;readOnly:player.renaming
+                        selectionColor:"#82dbb9";selectedTextColor:"#0e2319"
+                        inputMethodHints:Qt.ImhNoPredictiveText|Qt.ImhSensitiveData
+                        Accessible.name:"视频文件名，扩展名保持不变"
+                        onTextEdited:win.nameError=""
+                        onAccepted:win.saveName()
+                        Keys.onEscapePressed:e=>{
+                            if(inputMethodComposing){e.accepted=false;return}
+                            if(!player.renaming)win.endRename()
+                        }
+                        Keys.onTabPressed:saveRename.forceActiveFocus()
+                        Keys.onBacktabPressed:cancelRename.forceActiveFocus()
+                    }
+                    Text {id:suffix;anchors.right:parent.right;anchors.rightMargin:10;anchors.verticalCenter:parent.verticalCenter
+                        font.pixelSize:13;color:"#98abae";text:win.fileSuffix;textFormat:Text.PlainText}
+                }
+                JBtn {id:saveRename;anchors.right:cancelRename.left;anchors.rightMargin:4;y:9;width:54
+                    label:"保存";tip:"保存文件名  Enter";accent:true;enabled:!player.renaming
+                    onClicked:win.saveName()
+                    KeyNavigation.tab:cancelRename;KeyNavigation.backtab:renameInput}
+                JBtn {id:cancelRename;anchors.right:parent.right;anchors.rightMargin:8;y:9
+                    icon:"close";tip:"取消  Esc";enabled:!player.renaming;onClicked:win.endRename()
+                    KeyNavigation.tab:renameInput;KeyNavigation.backtab:saveRename}
+                Text {x:13;y:53;width:parent.width-26;elide:Text.ElideRight;font.pixelSize:12
+                    color:win.nameError?"#ffaea1":"#bbc4c8";textFormat:Text.PlainText
+                    text:win.nameError||(player.renaming?"正在重命名…":"修改本地文件名，保留扩展名。    Enter 保存    Esc 取消")}
+            }
+        }
         Spring {id:puff;target:toastTimer.running?1:0;kind:3;reduced:win.reduced}
-        Rectangle {anchors.horizontalCenter:parent.horizontalCenter;y:player.visibleFrame?66:win.height-145;width:toastText.width+32;height:40;radius:13;color:"#f0272b31"
+        Rectangle {anchors.horizontalCenter:parent.horizontalCenter
+            anchors.horizontalCenterOffset:win.panel==="quality"?-Math.min(176,win.width/2-width/2-5):0
+            y:player.visibleFrame?66:win.height-145;width:toastText.width+32;height:40;radius:13;color:"#f0272b31"
             visible:opacity>.003;opacity:puff.value;transform:Translate{y:win.reduced?0:(1-puff.value)*12}
             Text {id:toastText;anchors.centerIn:parent;color:"#f5f7f8";font.pixelSize:13}}
         Rectangle {id:hint;visible:false;radius:7;color:"#f032363d";width:hintText.width+20;height:29

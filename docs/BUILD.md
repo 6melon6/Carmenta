@@ -65,6 +65,18 @@ python -B tools/benchmark.py --exe $player --fixture .\qa-data\low --mode aiMoti
 
 ai 在暂停时依次检查普通增强、I 开启超分、C 对比、强力、E 原画和恢复。aiMotion 检查播放、跳转、进入全屏和返回窗口。查看 JSON 的 events 中 ai-state 和 ai-ms。状态 0 代表关闭，1 运行中，2 片源或放大倍率不适合，3 负载回退，4 设备不支持，5 准备中。ai-ms 仅为 GPU 执行网络的时间，单位为毫秒，不含解码、显示合成或驱动首次编译。还应检查跳转前后的 frame-drop-count 与 decoder-frame-drop-count，跳转可能清零计数。在可运行超分的设备上，给低清测试命令附加 --expect-ai 1 可检查各个阶段是否确实启用模型。用 1080p 片源和 --expect-ai 2 可以检查像素上限。脚本在检查失败时以非零代码退出。
 
+同一段片源还可用 --mode aiArt 检查动画模型。用 --mode models 测试实际点击选择、暂停时调整强度、切换模型、640×400 下的操作和暂停进度。ai-reuse 标记表示使用了同一帧的预测结果。
+
+### 重命名专项
+
+新建 .\qa-data\rename 文件夹，仅放一段自己生成的 12 秒以上视频，命名为 Example.MOV，小于 16 MiB，放在正常可见的本地路径。运行以下命令，报告所在目录也要可见、可写。
+
+~~~powershell
+python -B tools/benchmark.py --exe $player --fixture .\qa-data\rename --mode rename --out rename.json --verbose
+~~~
+
+脚本启动带有 --test-rename 的测试进程，复制测试片到独立的临时目录。检查双击片名、输入时快捷键隔离、取消、重名、非法名、播放中保存、全屏暂停保存和切回新文件。CTest 另在临时目录检查大小写改名、文件身份变化、占用和内容一致性。静态扫描仅为已核对的禁止覆盖的 FileRenameInfo 调用保留例外。
+
 ### 额外的大文件和拖动回归
 
 预留至少 8 GiB 空间。生成脚本将编码一段带绝对时间码的 20 分钟 H.264 + AAC 视频，检查 4 GiB 之后关键帧的字节位置及片尾、片头、中段的随机访问。测试文件夹只能指向新建的合成数据。不要用私人媒体或已经存在的个人目录。

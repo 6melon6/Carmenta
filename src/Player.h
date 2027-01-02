@@ -17,6 +17,7 @@ class Player final : public QObject {
     Q_PROPERTY(bool visibleFrame READ visibleFrame NOTIFY status)
     Q_PROPERTY(bool scrubbing READ scrubbing NOTIFY scrubChanged)
     Q_PROPERTY(QString name READ name NOTIFY status)
+    Q_PROPERTY(bool renaming READ renaming NOTIFY renameBusyChanged)
     Q_PROPERTY(QString fault READ fault NOTIFY status)
     Q_PROPERTY(QString decoder READ decoder NOTIFY status)
     Q_PROPERTY(bool hardware READ hardware WRITE setHardware NOTIFY status)
@@ -41,6 +42,8 @@ public:
     bool visibleFrame() const {return shown;}
     bool scrubbing() const {return dragging;}
     QString name() const {return path.section('/',-1);}
+    bool renaming() const {return renameInProgress;}
+    Q_INVOKABLE void renameVideo(const QString& stem);
     QString fault() const {return error;}
     QString decoder() const {return hw;}
     bool hardware() const {return preferHw;}
@@ -74,6 +77,9 @@ public:
     quint64 serial() const {return state.generation;}
 signals:
     void status();
+    void renameBusyChanged();
+    void renamed(QString oldPath,QString newPath);
+    void renameResult(QString problem);
     void activated();
     void progress();
     void scrubChanged();
@@ -104,7 +110,9 @@ private:
     quint64 seekSerial=0, pendingScrub=0;
     QVariantList streams;
     QTimer positionGate,scrubTimeout,watchdog;
-    QThreadPool io;
+    QThreadPool io, renameIO;
+    QByteArray fileIdentity;
+    bool renameInProgress=false;
     std::atomic_bool pending{};
     void issue(bool software);
     void fail(QString message, bool fallback);

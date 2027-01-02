@@ -165,6 +165,69 @@ bool suite() {
     return true;
 }
 
+bool renameSuite() {
+    using namespace Qt::StringLiterals;
+    QTemporaryDir temp(QDir::currentPath() + u"/carmenta-rename-XXXXXX"_s);
+    CHECK(temp.isValid());
+    const QString source = temp.filePath("Clip.MOV");
+    const QString other = temp.filePath("Other.MOV");
+    {
+        QFile a(source), b(other);
+        CHECK(a.open(QIODevice::WriteOnly | QIODevice::NewOnly) && a.write("source") == 6);
+        CHECK(b.open(QIODevice::WriteOnly | QIODevice::NewOnly) && b.write("other") == 5);
+    }
+    const auto id = Library::localIdentity(source);
+    CHECK(!id.isEmpty() && id != Library::localIdentity(other));
+    bool shared = false;
+    QString target;
+    CHECK(Library::renameLocal(source, "Clip", target, shared, id).isEmpty());
+    CHECK(target == source && !shared);
+    for (const auto& bad : QStringList{"", " .", ".", "..", "last.", "space ", "/", "\\", "../out",
+                                       "C:clip", "name:ads", "a|b", "a*b", "q?", "x\n", "con", "LPT2",
+                                       "aux.more", "prn", "COM¹", "nul.tar", QString(252, u'x'), "Other"}) {
+        CHECK(!Library::renameLocal(source, bad, target, shared, id).isEmpty());
+        CHECK(target.isEmpty() && !shared && QFile::exists(source));
+    }
+    CHECK(!Library::renameLocal(source, "new", target, shared, Library::localIdentity(other)).isEmpty());
+    CHECK(target.isEmpty() && QFile::exists(source));
+    const auto native = Library::nativePath(source).toStdWString();
+    HANDLE locked = CreateFileW(native.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(locked != INVALID_HANDLE_VALUE);
+    const auto lockError = Library::renameLocal(source, "Locked", target, shared, id);
+    CloseHandle(locked);
+    CHECK(!lockError.isEmpty() && shared && target.isEmpty() && QFile::exists(source));
+    CHECK(Library::renameLocal(source, "clip", target, shared, id).isEmpty());
+    CHECK(!shared && target == temp.filePath("clip.MOV"));
+    CHECK(QDir(temp.path()).entryList(QDir::Files).contains("clip.MOV"));
+    CHECK(Library::localIdentity(target) == id);
+
+    Library lib;
+    int loads = 0;
+    QObject::connect(&lib, &Library::play, [&](const QString&) { ++loads; });
+    lib.browse(temp.path());
+    CHECK(until([&]{ return !lib.scanning() && lib.count() == 2 && role(lib.files(),0) == "clip.MOV"; }));
+    lib.activate(0);
+    lib.refresh(); // 队列与浏览器此时为独立的快照。
+    CHECK(until([&]{ return !lib.scanning() && lib.count() == 2; }));
+    lib.setQuery("clip");
+    CHECK(until([&]{ return lib.count() == 1; }));
+    const auto prior = target;
+    CHECK(Library::renameLocal(prior, u"镜头 🎞.02"_s, target, shared, id).isEmpty());
+    CHECK(!QFile::exists(prior) && target == temp.filePath(u"镜头 🎞.02.MOV"_s));
+    CHECK(Library::localIdentity(target) == id);
+    lib.renamed(prior, target);
+    CHECK(lib.current() == 0 && lib.currentPath() == target && lib.queueCount() == 2 && loads == 1);
+    CHECK(role(lib.queue(), 0) == u"镜头 🎞.02.MOV"_s && role(lib.queue(), 0, "filePath") == target);
+    CHECK(until([&]{ return lib.count() == 0; }));
+    lib.setQuery(u"镜头"_s);
+    CHECK(until([&]{ return lib.count() == 1 && role(lib.files(), 0, "filePath") == target; }));
+    QFile a(target), b(other);
+    CHECK(a.open(QIODevice::ReadOnly) && b.open(QIODevice::ReadOnly));
+    CHECK(a.readAll() == "source" && b.readAll() == "other");
+    return true;
+}
+
 // 可选的合成数据集集成测试，参数依次为 flat、nested。
 bool dataset(const QString& folder, bool recursive) {
     Library lib;
@@ -226,7 +289,7 @@ bool dataset(const QString& folder, bool recursive) {
 
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
-    if (!suite()) return 1;
+    if (!suite() || !renameSuite()) return 1;
     for (int i = 1; i < argc; ++i)
         if (!dataset(app.arguments().at(i), i > 1)) return 1;
     std::printf("library_test passed (%d checks)\n", assertions);

@@ -1,11 +1,12 @@
 #include "SuperResolution.h"
 #include "ArtWeights.h"
+#include "LiveWeights.h"
 #include <QOpenGLContext>
 #include <algorithm>
 #include <cmath>
 
 namespace {
-// Exact layer and channel layout of ArtCNN C4F16 DS. Each native grid cell
+// Shared seven-layer layout, two independent weight sets. Each native cell
 // stores four RGBA16F texels for 16 channels. The output is single-channel
 // 2x luma. Three kernels share all seven sets of trained parameters.
 // Each 8x8 workgroup reuses a 10x10 tile with zero-padded halo. Compile
@@ -15,6 +16,8 @@ constexpr char network[] = R"GLSL(
 layout(local_size_x=8,local_size_y=8) in;
 layout(binding=0) uniform sampler2D inputMap;
 layout(binding=1) uniform sampler2D skipMap;
+layout(binding=2) uniform sampler2D decoded;
+uniform bool useArt;
 layout(std140,binding=2) uniform Weights { vec4 w[580]; };
 uniform ivec2 nativeSize;
 uniform vec4 frame;
@@ -50,7 +53,7 @@ void main(){
         bool outside=any(lessThan(q,ivec2(0))) || any(greaterThanEqual(q,nativeSize));
 #ifdef FIRST
         vec2 uv=frame.xy + ((vec2(q)+0.5)/vec2(nativeSize))*frame.zw;
-        tile[i]=outside?0.0:restore(uv);
+        tile[i]=outside?0.0:(useArt?restore(uv):lumaAt(uv)-0.5);
 #else
         for(int t=0;t<4;t++) {
             ivec2 pos=q*2+ivec2(t&1,t>>1);
@@ -79,6 +82,12 @@ void main(){
 #endif
     /* TAPS */
 #ifdef LAST
+    if(!useArt) {
+        // The live model predicts residuals relative to the four replicated
+        // source values. Do not sharpen before feeding the model.
+        vec2 uv=frame.xy+((vec2(p)+0.5)/vec2(nativeSize))*frame.zw;
+        a+=dot(textureLod(decoded,uv,0.0).rgb,vec3(0.2126,0.7152,0.0722));
+    }
     a=clamp(a,0.0,1.0);
     imageStore(dest,p*2,vec4(a.x));
     imageStore(dest,p*2+ivec2(1,0),vec4(a.y));
@@ -98,7 +107,7 @@ void main(){
 SuperResolution::~SuperResolution() {
     if(!gl)return;
     releaseImages();
-    gl->glDeleteBuffers(7,buffers);
+    gl->glDeleteBuffers(14,buffers);
     gl->glDeleteQueries(4,queries);
 }
 bool SuperResolution::initialize() {
@@ -118,18 +127,21 @@ bool SuperResolution::initialize() {
             QByteArray("#version 430 core\n")+defines[i]+code) || !kernels[i].link())return false;
     }
     static_assert(sizeof(artcnn::weights)==12340*sizeof(float));
-    gl->glGenBuffers(7,buffers);
+    static_assert(sizeof(livecnn::weights)==sizeof(artcnn::weights));
+    gl->glGenBuffers(14,buffers);
     gl->glGenQueries(4,queries);
-    for(int i=0;i<7;++i){
-        gl->glBindBuffer(GL_UNIFORM_BUFFER,buffers[i]);
+    for(int bank=0;bank<2;++bank)for(int i=0;i<7;++i){
+        gl->glBindBuffer(GL_UNIFORM_BUFFER,buffers[bank*7+i]);
         const int count=i==0?40:(i==6?145:580);
         gl->glBufferData(GL_UNIFORM_BUFFER,580*16,nullptr,GL_STATIC_DRAW);
-        gl->glBufferSubData(GL_UNIFORM_BUFFER,0,count*16,artcnn::weights+4*artcnn::offsets[i]);
+        gl->glBufferSubData(GL_UNIFORM_BUFFER,0,count*16,bank ? artcnn::weights+4*artcnn::offsets[i]
+                                                       : livecnn::weights+4*livecnn::offsets[i]);
     }
     gl->glBindBuffer(GL_UNIFORM_BUFFER,0);
     return gl->glGetError()==GL_NO_ERROR;
 }
 void SuperResolution::releaseImages() {
+    validPrediction=false;
     if(!gl || !textures[0])return;
     gl->glDeleteTextures(4,textures);
     std::fill_n(textures,4,0u);
@@ -170,13 +182,18 @@ bool SuperResolution::process(GLuint picture) {
         if(i==6) {
             gl->glActiveTexture(GL_TEXTURE1);
             gl->glBindTexture(GL_TEXTURE_2D,textures[0]);
+            gl->glActiveTexture(GL_TEXTURE2);
+            gl->glBindTexture(GL_TEXTURE_2D,picture);
             gl->glActiveTexture(GL_TEXTURE0);
         }
         gl->glBindTexture(GL_TEXTURE_2D,input);
-        gl->glBindBufferBase(GL_UNIFORM_BUFFER,2,buffers[i]);
+        gl->glBindBufferBase(GL_UNIFORM_BUFFER,2,buffers[(art?7:0)+i]);
         gl->glBindImageTexture(0,output,0,GL_FALSE,0,GL_WRITE_ONLY,i==6?GL_R16F:GL_RGBA16F);
         gl->glUniform2i(kernel.uniformLocation("nativeSize"),allocated.width(),allocated.height());
-        if(i==0)kernel.setUniformValue("frame",frame);
+        if(i==0 || i==6) {
+            kernel.setUniformValue("frame",frame);
+            kernel.setUniformValue("useArt",int(art));
+        }
         if(i!=6)kernel.setUniformValue("relu",int(i>=1 && i<=4));
         gl->glDispatchCompute((allocated.width()+7)/8,(allocated.height()+7)/8,1);
         gl->glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT|GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
@@ -185,6 +202,8 @@ bool SuperResolution::process(GLuint picture) {
     gl->glUseProgram(0);
     gl->glBindBufferBase(GL_UNIFORM_BUFFER,2,0);
     gl->glBindImageTexture(0,0,0,GL_FALSE,0,GL_WRITE_ONLY,GL_RGBA16F);
+    gl->glActiveTexture(GL_TEXTURE2);
+    gl->glBindTexture(GL_TEXTURE_2D,0);
     gl->glActiveTexture(GL_TEXTURE1);
     gl->glBindTexture(GL_TEXTURE_2D,0);
     gl->glActiveTexture(GL_TEXTURE0);
@@ -208,14 +227,18 @@ bool SuperResolution::tooSlow(double budget) {
     return pressure>=10;
 }
 SuperResolution::Status SuperResolution::run(GLuint picture,QSize output,QSize source,QSize display,
-                                              bool crop,double fps,quint64 serial,bool enabled) {
+                                              bool crop,double fps,quint64 serial,bool enabled,bool useArt,bool newFrame) {
+    reused=false;
     sampleMs=-1;
     const double budget=std::clamp(650.0/std::max(1.,fps),4.,26.);
     if(!enabled && !media)return Off;
-    if(!enabled || media!=serial || budget>lastBudget*1.15) {
+    if(!enabled || media!=serial || art!=useArt || budget>lastBudget*1.15) {
+        art=useArt;
+        validPrediction=false;
         suspended=false;
         probing=false;
         checked={};
+        trialRetries=0;
         pressure=0;
         media=enabled?serial:0;
         if(gl && initialized) {
@@ -234,12 +257,18 @@ SuperResolution::Status SuperResolution::run(GLuint picture,QSize output,QSize s
     const double sx=double(output.width())/display.width(), sy=double(output.height())/display.height();
     const double scale=crop?std::max(sx,sy):std::min(sx,sy);
     const float w=float(scale/sx),h=float(scale/sy);
-    frame=QVector4D((1-w)/2,(1-h)/2,w,h);
+    const QVector4D nextFrame((1-w)/2,(1-h)/2,w,h);
+    // A paused divider or strength drag only changes the final composite.
+    if(newFrame || surface!=output || frame!=nextFrame || allocated!=source)
+        validPrediction=false;
+    surface=output;
+    frame=nextFrame;
     if(qint64(source.width())*source.height()>1280*720 || source.width()>1536 || source.height()>1536 ||
        std::min(w*output.width()/source.width(),h*output.height()/source.height())<1.20f) {
         releaseImages();return NoUpscale;
     }
     if(suspended)return OverBudget;
+    if(validPrediction){reused=true;return Running;}
     // Errors from other renderers sharing this context do not describe our
     // shaders. Bound the drain in case the context itself has been lost.
     auto *current=QOpenGLContext::currentContext()->functions();
@@ -247,8 +276,8 @@ SuperResolution::Status SuperResolution::run(GLuint picture,QSize output,QSize s
     if(!initialized && !(initialized=initialize())){failed=true;return Unsupported;}
     // Before committing to a large input, time a small pass and display the
     // ordinary enhanced frame meanwhile. Never show a partial prediction.
-    constexpr QSize trial{384,216};
     const int area=source.width()*source.height();
+    const QSize trial=area>640*540?QSize(512,288):QSize(384,216);
     if(checked!=source && area>230400 && !inFlight[cursor]) {
         if(!probing){
             if(!allocate(trial)){releaseImages();failed=true;return Unsupported;}
@@ -265,8 +294,15 @@ SuperResolution::Status SuperResolution::run(GLuint picture,QSize output,QSize s
         if(!done && ++polls<6)return Preparing;
         if(done)gl->glGetQueryObjectuiv(queries[cursor],GL_QUERY_RESULT,&ns);
         probing=false;
-        checked=source;
         const double estimate=ns/1e6*area/(trial.width()*trial.height());
+        // A GPU waking up from idle can overestimate the cost of an entire
+        // clip. Confirm a marginal result on up to two more small frames.
+        if(done && ns/1e6<budget && estimate>1.3*budget && trialRetries<2) {
+            ++trialRetries;
+            return Preparing;
+        }
+        trialRetries=0;
+        checked=source;
         if(!done || estimate>1.3*budget) {
             suspended=true;releaseImages();return OverBudget;
         }
@@ -286,5 +322,6 @@ SuperResolution::Status SuperResolution::run(GLuint picture,QSize output,QSize s
     }
     cursor=(cursor+1)%4;
     if(!ok){releaseImages();failed=true;return Unsupported;}
+    validPrediction=true;
     return Running;
 }

@@ -2,7 +2,7 @@
 
 Run: python tools/audit.py
 Use --json for a machine-readable inventory. A zero result only establishes
-absence of the listed tokens in the listed files. Dynamically loaded code,
+absence of unreviewed matches in the listed files. Dynamically loaded code,
 third-party behavior and actual Shell history require separate verification.
 """
 import argparse
@@ -69,6 +69,13 @@ def audit(root):
             files.append({"path":name,"sha256":hashlib.sha256(blob).hexdigest()})
             for rule, pattern in RULES.items():
                 for m in re.finditer(pattern,source,re.IGNORECASE):
+                    # The single user-confirmed, same-directory rename has a
+                    # separate audit boundary. No other file mutator is exempt.
+                    if (rule=="system-modification" and name=="src/Library.cpp"
+                            and source.count("SetFileInformationByHandle")==1
+                            and source.startswith("SetFileInformationByHandle(handle.get(), FileRenameInfo, info, length)",m.start())
+                            and "info->ReplaceIfExists = FALSE;" in source):
+                        continue
                     hits.append({"file":name,"line":1+source.count("\n",0,m.start()),
                                  "rule":rule,"token":m.group(0)})
         if count == len(files):

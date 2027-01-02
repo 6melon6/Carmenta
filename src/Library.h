@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QAbstractItemModel>
+#include <QByteArray>
 #include <QObject>
 #include <QString>
 #include <memory>
@@ -35,6 +36,12 @@ public:
     static QString localFile(const QString& path, bool subtitle = false);
     // 将验证后的路径转换为支持长路径的原生 Windows 文件名。
     static QString nativePath(const QString& path);
+    // 工作线程使用。输入为 localFile 验证过的路径。身份只在内存中保留。
+    static QByteArray localIdentity(const QString& cleanAbsolutePath);
+    static QString renameLocal(const QString& oldPath, const QString& base, QString& newPath,
+                               bool& sharing, const QByteArray& expectedIdentity = {});
+    // 仅在磁盘改名成功后，从模型线程同步浏览器与队列。
+    void renamed(const QString& oldPath, const QString& newPath);
 
     QAbstractItemModel* files() const;
     QAbstractItemModel* queue() const;

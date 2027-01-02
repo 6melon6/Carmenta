@@ -74,7 +74,9 @@ Item {
         if(mode==="fullscreen"){fullTest();return}
         if(mode==="screen"){screenTest();return}
         if(mode==="quality"){qualityTest();return}
-        if(mode==="ai"||mode==="aiMotion"){aiTest();return}
+        if(mode==="ai"||mode==="aiMotion"||mode==="aiArt"){aiTest();return}
+        if(mode==="models"){modelsTest();return}
+        if(mode==="rename"){renameTest();return}
         if(mode==="early"){delay(1700,finish);return}
         if(mode==="grid"||mode==="gridSmall"){gridTest();return}
         if(mode==="scrub"||mode==="large"){scrubTest();return}
@@ -181,6 +183,7 @@ Item {
         ])
     }
     function aiTest(){
+        if(mode==="aiArt")w.animationModel=true
         w.browser.activate(0)
         if(mode==="aiMotion"){
             nextAction([[1300,()=>probe.press(Qt.Key_I)],[1350,()=>{probe.mark("aiStart",w.aiStatus);player.seek(9)}],
@@ -196,15 +199,99 @@ Item {
             [750,()=>{probe.mark("bypassed",!w.enhanced?1:0);probe.press(Qt.Key_E)}],
             [900,()=>{probe.mark("resumed",w.aiStatus);player.toggle()}],[2200,finish]])
     }
+    function tapOn(item,x,y){
+        const pt=item.mapToItem(null,x,y)
+        probe.pointer(0,pt.x,pt.y)
+        probe.pointer(2,pt.x,pt.y)
+    }
+    function renameTest(){
+        // The C++ probe supplies an isolated temporary directory for this mode.
+        const original=probe.folder+"/Example.MOV"
+        if(library.count!==2 || probe.item("Example.MOV")<0){finish();return}
+        w.browser.activate(probe.item("Example.MOV"))
+        const label=w.nameLabel
+        function point(kind){const p=label.mapToItem(null,10,16);probe.pointer(kind,p.x,p.y)}
+        function enter(stem){
+            if(!w.editingName || library.currentPath!==original)return
+            w.nameEditor.text=stem
+            probe.press(Qt.Key_Return)
+        }
+        let pos=0
+        nextAction([
+            [1350,()=>{point(0);point(2)}],
+            [100,()=>{point(0);point(3);point(2)}],
+            [400,()=>{
+                probe.mark("doubleEdit",w.editingName&&w.nameEditor.activeFocus&&w.nameEditor.selectedText==="Example"&&!w.full?1:0)
+                const v=player.volume
+                probe.press(Qt.Key_W);probe.press(Qt.Key_D)
+                probe.mark("typingSafe",v===player.volume&&library.currentPath===original?1:0)
+                w.nameEditor.text="山湖纪行 01"
+            }],
+            [800,()=>{probe.press(Qt.Key_Escape);probe.mark("cancelled",!w.editingName&&library.currentPath===original?1:0)}],
+            [250,()=>{probe.press(Qt.Key_F2);enter("Taken")}],
+            [700,()=>{probe.mark("conflict",w.editingName&&w.nameError!==""&&library.currentPath===original?1:0)
+                enter("bad/name")}],
+            [500,()=>{probe.mark("invalid",w.editingName&&w.nameError!==""&&library.currentPath===original?1:0)
+                pos=player.position;enter("实拍 01.片段")}],
+            [850,()=>{probe.mark("renamePlaying",!w.editingName&&player.phase===2&&player.position>pos+.3&&
+                         player.name==="实拍 01.片段.MOV"&&library.currentPath===probe.folder+"/"+player.name&&
+                         probe.item(player.name)>=0&&library.current===0&&library.queueCount===2?1:0)
+                player.toggle();probe.press(Qt.Key_F)}],
+            [750,()=>{pos=player.position;probe.press(Qt.Key_F2)
+                if(w.editingName&&library.currentPath===probe.folder+"/实拍 01.片段.MOV"){w.nameEditor.text="最终名称";probe.press(Qt.Key_Return)}}],
+            [750,()=>{probe.mark("renamePaused",w.full&&!w.editingName&&player.phase===3&&
+                       Math.abs(player.position-pos)<.1&&player.name==="最终名称.MOV"&&driver.played===1?1:0)
+                probe.press(Qt.Key_Escape);probe.press(Qt.Key_D)}],
+            [950,()=>{probe.mark("nextAfterRename",player.name==="Taken.MOV"?1:0);probe.press(Qt.Key_A)}],
+            [1100,()=>{probe.mark("reopen",player.name==="最终名称.MOV"&&player.phase===2?1:0);finish()}]
+        ])
+    }
+    function modelsTest(){
+        w.browser.activate(0)
+        const menu=w.qualityPanel
+        let position=0
+        nextAction([
+            [1450,()=>{probe.mark("modelDefault",!w.animationModel?1:0);player.toggle()}],
+            [450,()=>{
+                position=player.position
+                tapOn(w.qualityButton,w.qualityButton.width/2,w.qualityButton.height/2)
+            }],
+            [500,()=>{probe.mark("modelMenu",menu.visible?1:0);tapOn(menu,235,231)}],
+            [1700,()=>{
+                probe.mark("artSelected",w.animationModel&&w.aiOn?1:0)
+                probe.mark("artStatus",w.aiStatus)
+                tapOn(menu,98,231)
+            }],
+            [1700,()=>{
+                probe.mark("liveSelected",!w.animationModel&&w.aiOn?1:0)
+                probe.mark("liveStatus",w.aiStatus)
+                probe.mark("modelPaused",player.phase)
+            }],
+            [150,()=>{probe.mark("reuseBegin");w.setClarity(55)}],
+            [110,()=>w.setClarity(85)],[110,()=>w.setClarity(70)],[110,()=>w.setClarity(65)],
+            [150,()=>{probe.mark("reuseEnd");probe.press(Qt.Key_I);w.width=640;w.height=400}],
+            [450,()=>{
+                probe.mark("modelOff",!w.aiOn&&w.enhanced?1:0)
+                probe.mark("compactMenu",menu.visible&&menu.x>=0&&menu.y>=0&&
+                           menu.x+menu.width<=w.width&&menu.y+menu.height<=w.height?1:0)
+                tapOn(menu,235,231)
+            }],
+            [1500,()=>{
+                probe.mark("compactSelected",w.animationModel&&w.aiOn?1:0)
+                probe.mark("compactStatus",w.aiStatus)
+                probe.mark("modelStill",player.phase===3&&Math.abs(position-player.position)<.1?1:0)
+            }],
+            [350,finish]
+        ])
+    }
     function qualityTest(){
-        function tap(x,y){probe.pointer(0,x,y);probe.pointer(2,x,y)}
         w.browser.activate(0)
         nextAction([
             [1450,()=>{player.toggle();probe.mark("original",w.enhanced?1:0)}],
             [1100,()=>probe.press(Qt.Key_E)],
             [1100,()=>{probe.mark("enhanced",w.enhanced?w.clarity:0);probe.mark("phaseOn",player.phase);w.open("quality")}],
-            [650,()=>tap(w.width-18-334+280,60+76)],
-            [950,()=>{probe.mark("strong",w.clarity);tap(w.width-18-167,60+317)}],
+            [650,()=>tapOn(w.qualityPanel,280,71)],
+            [950,()=>{probe.mark("strong",w.clarity);tapOn(w.qualityPanel,167,341)}],
             [1100,()=>{probe.mark("split",w.comparing?1:0)
                 probe.pointer(0,w.width*.5,w.height*.5)
                 probe.pointer(1,w.width*.32,w.height*.5)

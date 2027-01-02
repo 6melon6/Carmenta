@@ -12,6 +12,9 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QDir>
+#include <QTemporaryDir>
+#include <QFileInfo>
+#include <QFile>
 #include <QIcon>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -178,7 +181,20 @@ int main(int argc,char** argv) {
         {"Segoe UI Emoji","Segoe UI Symbol","Microsoft YaHei UI"});
     QFont font("Microsoft YaHei UI");
     font.setPixelSize(14);app.setFont(font);
+    // Only a dedicated test run may automate edits. Give it two disposable
+    // copies so it cannot rename anything in the supplied fixture directory.
+    std::unique_ptr<QTemporaryDir> renameFixture;
     Probe probe;
+    if(probe.mode=="rename"){
+        if(!app.arguments().contains("--test-rename"))return 4;
+        const QString seed=Library::localFile(probe.folder+"/Example.MOV");
+        if(seed.isEmpty() || QFileInfo(seed).size()>16*1024*1024)return 4;
+        renameFixture=std::make_unique<QTemporaryDir>();
+        if(!renameFixture->isValid())return 4;
+        probe.folder=renameFixture->path();
+        for(const auto *name:{"/Example.MOV","/Taken.MOV"})
+            if(!QFile::copy(seed,probe.folder+name))return 4;
+    }
     bool test=!probe.mode.isEmpty();
     if(test){
         report("init");
@@ -201,6 +217,7 @@ int main(int argc,char** argv) {
     player.setHardware(test?probe.mode!="software":prefs.value("hardware",true).toBool());
     Library lib;probe.collection=&lib;
     QObject::connect(&lib,&Library::play,&player,&Player::play);
+    QObject::connect(&player,&Player::renamed,&lib,&Library::renamed);
     QObject::connect(&player,&Player::stopped,&lib,&Library::stopSelection);
     QObject::connect(&lib,&Library::subtitle,&player,&Player::addSubtitle);
     QObject::connect(&player,&Player::finished,&lib,[&]{
@@ -227,6 +244,7 @@ int main(int argc,char** argv) {
         w->setProperty("queueGrid",!test && prefs.value("queueGrid",false).toBool());
         w->setProperty("clarity",test?65:qBound(1,prefs.value("clarity",65).toInt(),100));
         w->setProperty("enhanced",!test && prefs.value("enhanced",false).toBool());
+        w->setProperty("animationModel",!test && prefs.value("animationModel",false).toBool());
         w->setProperty("aiRequested",!test && prefs.value("aiRequested",false).toBool());
         auto usable=w->screen()->availableGeometry();
         int width=test?1060:prefs.value("width",1120).toInt();
@@ -248,6 +266,7 @@ int main(int argc,char** argv) {
         if(test){
             probe.window=w;
             QObject::connect(&bridge,&VideoBridge::aiState,&probe,[&](int state,quint64){probe.mark("ai-state",state);});
+            QObject::connect(&bridge,&VideoBridge::reusePrediction,&probe,[&]{probe.mark("ai-reuse",1);});
             QObject::connect(&bridge,&VideoBridge::inference,&probe,[&](double ms){probe.mark("ai-ms",ms);});
             if(probe.mode=="background"){
                 // A native timer keeps the scenario advancing when Qt Quick is suspended.
@@ -288,6 +307,7 @@ int main(int argc,char** argv) {
             prefs.setValue("queueGrid",w->property("queueGrid"));
             prefs.setValue("enhanced",w->property("enhanced"));
             prefs.setValue("clarity",w->property("clarity"));
+            prefs.setValue("animationModel",w->property("animationModel"));
             prefs.setValue("aiRequested",w->property("aiRequested"));
             prefs.setValue("fill",player.fill());
             prefs.setValue("volume",player.volume());prefs.setValue("muted",player.muted());

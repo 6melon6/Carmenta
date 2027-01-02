@@ -33,7 +33,7 @@ Item {
             Column {
                 visible:prefs.page==="settings";spacing:9
                 Title {text:"播放"}
-                Choice {icon:"clarity";label:"画质增强";onClicked:prefs.navigate("quality")}
+                Choice {icon:"clarity";label:"画质增强与 AI 超分";onClicked:prefs.navigate("quality")}
                 Toggle {text:"等比铺满（裁切边缘）";on:player.fill;onToggle:player.fill=!player.fill}
                 Toggle {text:"优先使用硬件解码";on:player.hardware;onToggle:player.hardware=!player.hardware}
                 Title {text:player.hasMedia?"当前解码   "+(player.decoder&&player.decoder!=="no"?player.decoder:"软件解码"):"解码偏好在打开视频时生效"}
@@ -42,7 +42,7 @@ Item {
                     onToggle:if(!player.systemReduced)player.reduced=!player.reduced}
                 Choice {icon:"keys";label:"查看快捷键";onClicked:prefs.navigate("keys")}
                 Choice {icon:"stop";label:"停止播放";enabled:player.hasMedia;onClicked:{player.stop();prefs.dismiss()}}
-                Title {text:"Carmenta   1.3.0    ·    不保存历史、队列和进度"}
+                Title {text:"Carmenta   1.4.0    ·    不保存历史、队列和进度"}
             }
             Column {
                 visible:prefs.page==="speed";spacing:10
@@ -72,7 +72,8 @@ Item {
                     ["上一项","A / PageUp / Ctrl + ←"],["下一项","D / PageDown / Ctrl + →"],
                     ["切换全屏","双击 / F / F11 / Alt + Enter"],["返回 / 退出全屏","Esc"],
                     ["完整画面 / 等比铺满","Z"],
-                    ["切换画质增强","E"],["AI 超分辨率","I"],["原画与增强对比","C"],["浏览文件夹","B / O"],["播放队列","Q"],["快捷键","F1"],
+                    ["重命名当前视频","F2 / 双击左上角文件名"],["切换画质增强","E"],["AI 超分辨率","I"],["模型聚焦时 · 实拍 / 动画","← / →"],
+                    ["原画与增强对比","C"],["浏览文件夹","B / O"],["播放队列","Q"],["快捷键","F1"],
                     ["浏览 · 路径 / 搜索","Ctrl + L / Ctrl + F"],["浏览 · 返回 / 上级","Alt + ← / Backspace"],["刷新 / 仅加入","F5 / Insert"],
                     ["队列 · 选择 / 播放","↑ ↓ / Enter"],["队列 · 上下移动","Alt + ↑ / ↓"],["方格 · 左右移动","Alt + ← / →"],["队列 · 移至首尾","Ctrl + Home / End"],
                     ["队列 · 设为下一项 / 移除","N / Delete"]]

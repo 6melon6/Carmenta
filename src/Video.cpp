@@ -73,14 +73,20 @@ void main() {
     float change = clamp(detail, -min(limit, y-lo + 0.042),
                                   min(limit, hi-y + 0.042));
     float correction=amount * gate * change;
-    if(hasPrediction==1){
+    if(hasPrediction!=0){
         vec2 p=(uv-region.xy)/region.zw;
         if(all(greaterThanEqual(p,vec2(0))) && all(lessThanEqual(p,vec2(1)))){
             float sr=texture(prediction,p).r;
             float residual=clamp(sr-y,-0.22,0.22);
             // Keep decoded colour, mix in the 2x predicted luma and retain
             // a little local contrast to help heavily blurred originals.
-            correction=amount*(residual+0.48*gate*change);
+            if(hasPrediction==1)correction=amount*(residual+0.48*gate*change);
+            else {
+                // The camera model learns restoration including deblocking.
+                // Limit extreme changes, especially on fine skin texture.
+                float blend=amount*(1.40-0.40*amount);
+                correction=blend*clamp(residual+0.18*gate*change,-0.20,0.20);
+            }
         }else correction=0.0;
     }
     color = vec4(clamp(pixel.rgb + correction, 0.0, 1.0), pixel.a);
@@ -124,7 +130,7 @@ public:
         // Broaden the recovery band progressively for heavily defocused material.
         radius *= 1.f + .012f * qMax(0, strength - 65);
         shader.setUniformValue("picture", 0);
-        shader.setUniformValue("hasPrediction",sr?1:0);
+        shader.setUniformValue("hasPrediction",sr?(sr->animation()?1:2):0);
         shader.setUniformValue("prediction",1);
         if(sr){
             gl->glActiveTexture(GL_TEXTURE1);
@@ -158,7 +164,7 @@ class TextureRenderer final : public QQuickFramebufferObject::Renderer {
     bool disabled = false;
     QSize source;
     QSize display;
-    bool ai=false,crop=false;
+    bool ai=false,crop=false,art=false;
     double fps=30;
     const bool instrument=!qEnvironmentVariableIsEmpty("CARMENTA_PROBE");
     SuperResolution sr;
@@ -179,6 +185,7 @@ public:
         source = video->sourceSize();
         display=video->displaySize;
         ai=video->ai();
+        art=video->animationModel();
         crop=video->crop;
         fps=video->fps*video->rate;
     }
@@ -205,16 +212,18 @@ public:
             emit Video::bridge->glReady();
         }
         if (!context) return;
-        mpv_render_context_update(context);
+        const auto flags=mpv_render_context_update(context);
         auto* fbo = framebufferObject();
         if (strength && !disabled && fbo->width() > 2 && fbo->height() > 2) {
             if (!clarity) clarity = std::make_unique<ClarityPass>();
             if (!clarity->prepare(fbo->size())) bypass();
-        } else {
-            clarity.reset();
+        } else if(clarity) {
+            // Release the picture, keep the compiled shader for the next toggle.
+            clarity->input.reset();
         }
-        if (!clarity) fbo->bind();
-        auto *dest = clarity ? clarity->input.get() : fbo;
+        const bool filtering=clarity && clarity->input;
+        if (!filtering) fbo->bind();
+        auto *dest = filtering ? clarity->input.get() : fbo;
         // The previous surface's viewport can still refer to a smaller window.
         auto *gl = QOpenGLContext::currentContext()->functions();
         gl->glDisable(GL_SCISSOR_TEST);
@@ -224,19 +233,20 @@ public:
         mpv_render_param params[] = {{MPV_RENDER_PARAM_OPENGL_FBO, &target},
             {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &noWait}, {}};
         auto ok = mpv_render_context_render(context, params);
-        if(clarity)QQuickOpenGLUtils::resetOpenGLState();
+        if(filtering)QQuickOpenGLUtils::resetOpenGLState();
         const auto state=sr.run(dest->texture(),fbo->size(),source,display,crop,fps,request,
-                                ai && clarity && ok>=0);
+                                ai && filtering && ok>=0, art, flags & MPV_RENDER_UPDATE_FRAME);
         if(state!=reported || request!=lastRequest) {
             reported=state; lastRequest=request;
             emit Video::bridge->aiState(state,request);
         }
+        if(instrument && sr.reused)emit Video::bridge->reusePrediction();
         if(instrument && sr.sampleMs>=0)emit Video::bridge->inference(sr.sampleMs);
         if(state==SuperResolution::Preparing && !source.isEmpty() && request){
             // Paused video has no decoder wakeups to finish a pending GPU probe.
             QTimer::singleShot(28,Video::bridge,&VideoBridge::redraw);
         }
-        if (clarity) {
+        if (filtering) {
             if (ok<0 || !clarity->draw(fbo, source, strength, divider,state==SuperResolution::Running?&sr:nullptr)) {
                 bypass();
                 fbo->bind();

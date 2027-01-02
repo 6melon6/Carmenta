@@ -2,6 +2,7 @@
 #include "Library.h"
 #include "Video.h"
 #include <QFile>
+#include <QThread>
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QGuiApplication>
@@ -148,6 +149,7 @@ void Player::shutdown() {
     mpv_command_async(m,0,c);
 }
 Player::~Player() {
+    renameIO.waitForDone();
     io.clear();io.waitForDone();
     if(m) {
         mpv_set_wakeup_callback(m,nullptr,nullptr);
@@ -216,7 +218,42 @@ void Player::stop() {
 }
 void Player::retry(){if(hasMedia())issue(!preferHw);}
 void Player::play(QString file) {path=std::move(file);issue(!preferHw);}
+void Player::renameVideo(const QString& stem) {
+    if(renameInProgress)return;
+    if(closing || !shown || !state.ready(state.generation) || fileIdentity.isEmpty()) {
+        emit renameResult("无法确认文件，请重新打开视频");
+        return;
+    }
+    const auto old=path;
+    const auto identity=fileIdentity;
+    renameInProgress=true;
+    emit renameBusyChanged();
+    // A switch clears the read queue. An already confirmed rename must not
+    // be cancelled with those reads, or be applied to the next video.
+    renameIO.start([this,old,identity,stem]{
+        QString target;
+        bool sharing=false;
+        auto problem=Library::renameLocal(old,stem,target,sharing,identity);
+        // A thumbnail reader can hold a short-lived sharing lock.
+        if(sharing) {
+            QThread::msleep(75);
+            problem=Library::renameLocal(old,stem,target,sharing,identity);
+        }
+        QMetaObject::invokeMethod(this,[this,old,identity,target,problem]{
+            renameInProgress=false;
+            if(closing)return;
+            if(problem.isEmpty() && target!=old) {
+                if(path==old && fileIdentity==identity)path=target;
+                emit renamed(old,target);
+                emit status();
+            }
+            emit renameBusyChanged();
+            emit renameResult(problem);
+        },Qt::QueuedConnection);
+    });
+}
 void Player::issue(bool software) {
+    fileIdentity.clear();
     backgroundStart=false;
     if(view){view->setSourceSize({});view->displaySize={};view->fps=30;view->crop=crop;view->rate=rate;}
     state.begin(software);
@@ -238,9 +275,11 @@ void Player::submit() {
         // Large MP4/MKV indices and slow disks can need longer to open or seek.
         // Change the deadline, never the packet budget. No whole-file reads.
         const bool large=!valid.isEmpty() && QFileInfo(Library::nativePath(valid)).size()>=(1LL<<30);
-        QMetaObject::invokeMethod(this,[this,valid,gen,large]{
+        const auto identity=valid.isEmpty()?QByteArray():Library::localIdentity(valid);
+        QMetaObject::invokeMethod(this,[this,valid,gen,large,identity]{
             if(gen!=state.generation||state.phase!=PlaybackState::Opening)return;
             if(valid.isEmpty()){fail("无法读取文件，可能已被移动或删除",false);return;}
+            fileIdentity=identity;
             largeMedia=large;
             if(largeMedia)watchdog.start(30000);
             if(instrument)emit measure("large-policy",largeMedia);

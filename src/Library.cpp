@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QHash>
 #include <QImage>
 #include <QMutex>
 #include <QQmlEngine>
@@ -19,6 +20,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstring>
 #include <deque>
 #include <random>
 
@@ -89,6 +91,47 @@ bool validate(const QString& path, bool directory) {
     return true;
 }
 
+using NativeFile = std::unique_ptr<void, decltype(&CloseHandle)>;
+NativeFile openForIdentity(const QString& native, bool forRename, DWORD& error) {
+    const auto h = CreateFileW(wstr(native), FILE_READ_ATTRIBUTES | (forRename ? DELETE : 0),
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    error = h == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+    return NativeFile(h == INVALID_HANDLE_VALUE ? nullptr : h, CloseHandle);
+}
+
+QByteArray identity(HANDLE h) {
+    BY_HANDLE_FILE_INFORMATION data{};
+    if (!GetFileInformationByHandle(h, &data) || (data.dwFileAttributes & (excluded | FILE_ATTRIBUTE_DIRECTORY)))
+        return {};
+    const DWORD key[] = {data.dwVolumeSerialNumber, data.nFileIndexHigh, data.nFileIndexLow,
+                         data.ftCreationTime.dwHighDateTime, data.ftCreationTime.dwLowDateTime};
+    return QByteArray(reinterpret_cast<const char*>(key), sizeof key);
+}
+
+bool validStem(const QString& base) {
+    if (base.trimmed().isEmpty() || base.endsWith(u'.') || base.endsWith(u' ') || !base.isValidUtf16())
+        return false;
+    for (const QChar c : base)
+        if (c.unicode() < 32 || u"<>:\"/\\|?*"_s.contains(c)) return false;
+    // Win32 保留名后接点和扩展名时仍为设备。部分上标数字也会被识别。
+    const auto head = base.section(u'.', 0, 0).trimmed().toUpper();
+    static const QSet<QString> reserved = {u"CON"_s, u"PRN"_s, u"AUX"_s, u"NUL"_s,
+                                         u"CONIN$"_s, u"CONOUT$"_s, u"CLOCK$"_s};
+    if (reserved.contains(head)) return false;
+    return !(head.size() == 4 && (head.startsWith(u"COM"_s) || head.startsWith(u"LPT"_s))
+             && u"0123456789¹²³"_s.contains(head.at(3)));
+}
+
+QString renameError(DWORD error, bool& sharing) {
+    sharing = error == ERROR_SHARING_VIOLATION;
+    if (sharing) return u"文件正被占用，请稍后重试"_s;
+    if (error == ERROR_ALREADY_EXISTS || error == ERROR_FILE_EXISTS) return u"同名文件已存在，请换个名称"_s;
+    if (error == ERROR_ACCESS_DENIED || error == ERROR_WRITE_PROTECT) return u"没有重命名权限或磁盘只读"_s;
+    if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND) return u"文件已移动或不存在"_s;
+    return u"重命名失败，请检查文件名和文件夹权限"_s;
+}
+
 QString formatTime(qint64 ms) {
     if (ms < 0) return u"--:--"_s;
     const auto seconds = ms / 1000, minutes = seconds / 60, hours = minutes / 60;
@@ -107,6 +150,10 @@ struct Entry {
     // 扫描器构造后不再修改的字段
     inline static std::atomic<quint64> counter{0};
     const quint64 id = ++counter;
+    Entry() = default;
+    Entry(const Entry& old, const QString& target)
+        : id(old.id), name(target.section(u'/', -1)), path(target), kind(old.kind), bytes(old.bytes),
+          ticks(old.ticks), duration(old.duration.load()), resolution(old.resolution) {}
     QString name, path;
     Kind kind = Kind::Video;
     quint64 bytes = 0, ticks = 0;
@@ -348,6 +395,14 @@ public:
         const auto idx = index(pos);
         emit dataChanged(idx, idx, {Duration, Thumb, Resolution});
     }
+    void relabel(const Row& old, const Row& replacement) {
+        int pos = old.get()->*slot;
+        if (pos < 0 || at(pos) != old) return;
+        old.get()->*slot = -1;
+        rows[pos] = replacement;
+        replacement.get()->*slot = pos;
+        emit dataChanged(index(pos), index(pos), {Qt::DisplayRole, Name, Path});
+    }
 };
 
 struct Preview {
@@ -455,6 +510,57 @@ QString Library::localFile(const QString& input, bool subtitle) {
     return validate(path, false) ? path : QString();
 }
 
+QByteArray Library::localIdentity(const QString& cleanAbsolutePath) {
+    if (cleanAbsolutePath.isEmpty()) return {};
+    DWORD error;
+    auto handle = openForIdentity(nativePath(cleanAbsolutePath), false, error);
+    return handle ? identity(handle.get()) : QByteArray();
+}
+
+QString Library::renameLocal(const QString& oldPath, const QString& base, QString& newPath,
+                             bool& sharing, const QByteArray& expectedIdentity) {
+    sharing = false;
+    newPath.clear();
+    const auto source = localFile(oldPath);
+    if (source.isEmpty()) return u"视频不可用，请检查文件是否已移动"_s;
+    const auto directory = source.left(source.lastIndexOf(u'/') + 1);
+    const auto extension = source.sliced(source.lastIndexOf(u'.'));
+    const auto target = directory + base + extension;
+    if (target == source) { newPath = target; return {}; }
+    if (!validStem(base)) return u"请使用有效文件名，不能包含路径或以空格、点结尾"_s;
+    if (base.size() + extension.size() > 255 || target.size() > 32760) return u"文件名或路径过长"_s;
+    const auto native = nativePath(source);
+    const auto dest = nativePath(target);
+    if (source.compare(target, Qt::CaseInsensitive) && GetFileAttributesW(wstr(dest)) != INVALID_FILE_ATTRIBUTES)
+        return renameError(ERROR_ALREADY_EXISTS, sharing);
+
+    DWORD error;
+    auto handle = openForIdentity(native, true, error);
+    if (!handle) return renameError(error, sharing);
+    const auto key = identity(handle.get());
+    if (key.isEmpty() || (!expectedIdentity.isEmpty() && key != expectedIdentity))
+        return u"文件已变更，请重新打开视频"_s;
+    // 校验实际打开的路径，防止父目录变更后改到其他文件。
+    QString actual(native.size() + 1, Qt::Uninitialized);
+    const DWORD size = GetFinalPathNameByHandleW(handle.get(), reinterpret_cast<LPWSTR>(actual.data()),
+                                                 DWORD(actual.size()), FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+    if (size != native.size() || actual.left(size).compare(native, Qt::CaseInsensitive) != 0)
+        return u"文件路径已变更，请重新打开视频"_s;
+
+    // 仅改当前句柄指向的目录项。系统在改名时原子检查目标，禁止替换、跨目录和复制。
+    const DWORD bytes = DWORD(dest.size() * sizeof(wchar_t));
+    const DWORD length = DWORD(sizeof(FILE_RENAME_INFO)) + bytes;
+    auto storage = std::make_unique<unsigned char[]>(length);
+    auto* info = reinterpret_cast<FILE_RENAME_INFO*>(storage.get());
+    info->ReplaceIfExists = FALSE;
+    info->FileNameLength = bytes;
+    std::memcpy(info->FileName, wstr(dest), bytes);
+    if (!SetFileInformationByHandle(handle.get(), FileRenameInfo, info, length))
+        return renameError(GetLastError(), sharing);
+    newPath = target;
+    return {};
+}
+
 struct Library::Impl {
     Library* q;
     CachePtr cache = std::make_shared<Cache>();
@@ -471,6 +577,9 @@ struct Library::Impl {
     QThreadPool scanPool, viewPool, queuePool, previewPool;
     QTimer filterDelay, previewDelay, previewFlush;
     Job scan, thumbnail;
+    // 仅模型线程使用。正在扫描时，已枚举但尚未显示的批次可能仍含旧名。
+    QHash<QString, QString> scanAliases;
+    QSet<QString> scanSeen;
     Rows wanted;
     Row active;
     bool fast = false;
@@ -524,6 +633,8 @@ struct Library::Impl {
             query.clear();
         }
         all.clear();
+        scanAliases.clear();
+        scanSeen.clear();
         files.replace({});
         scanning = true;
         scan = std::make_shared<Scan>();
@@ -532,14 +643,26 @@ struct Library::Impl {
             enumerate(root, deep, job, [this, job](Rows batch, bool last, int skipped) {
                 while (!job->cancelled) {
                     if (!job->room.tryAcquire(1, 25)) continue;
-                    post([this, job, batch = std::move(batch), last, skipped] {
+                    post([this, job, batch = std::move(batch), last, skipped]() mutable {
                         job->room.release();
                         if (job->cancelled || job != scan) return;
+                        if (!scanAliases.isEmpty()) {
+                            for (auto& row : batch) {
+                                const auto target = scanAliases.value(row->path.toCaseFolded());
+                                if (target.isEmpty()) continue;
+                                if (scanSeen.contains(target)) { row.reset(); continue; }
+                                scanSeen.insert(target);
+                                if (row->path != target) row = std::make_shared<Entry>(*row, target);
+                            }
+                            batch.removeAll(Row{});
+                        }
                         all.append(batch);
                         if (query.isEmpty() && !captions) files.append(batch);
                         else if (!filterDelay.isActive()) filterDelay.start(80);
                         if (last) {
                             scanning = false;
+                            scanAliases.clear();
+                            scanSeen.clear();
                             if (skipped) emit q->notice(u"已跳过 %1 个无法访问的文件夹"_s.arg(skipped));
                             filterDelay.stop();
                             rebuild();
@@ -685,6 +808,53 @@ int Library::current() const { return d->playing ? d->playing->inQueue : -1; }
 QString Library::currentPath() const { return d->playing ? d->playing->path : QString(); }
 int Library::loop() const { return d->loop; }
 
+void Library::renamed(const QString& oldPath, const QString& newPath) {
+    if (oldPath == newPath || newPath.isEmpty()) return;
+    // 排序和缩略图工作线程可能正在读取旧项。用相同预览 ID 的新快照替换，
+    // 即使浏览器刷新后与播放队列各自持有不同的项，也能一并更新。
+    QHash<quint64, Row> replacements;
+    auto replace = [&](Row& row) {
+        if (!row || row->path == newPath || row->path.compare(oldPath, Qt::CaseInsensitive)) return;
+        auto& next = replacements[row->id];
+        if (!next) next = std::make_shared<Entry>(*row, newPath);
+        row = next;
+    };
+    replace(d->playing);
+    bool inFolder = false;
+    for (int i = 0; i < d->all.size(); ++i) {
+        const auto& row = d->all.at(i);
+        if (!row->path.compare(oldPath, Qt::CaseInsensitive)) {
+            replace(d->all[i]);
+            inFolder = true;
+        }
+    }
+    if (d->scanning) {
+        for (auto& path : d->scanAliases)
+            if (!path.compare(oldPath, Qt::CaseInsensitive)) path = newPath;
+        d->scanAliases.insert(oldPath.toCaseFolded(), newPath);
+        d->scanAliases.insert(newPath.toCaseFolded(), newPath);
+        if (d->scanSeen.remove(oldPath) || inFolder) d->scanSeen.insert(newPath);
+    }
+    for (auto& row : d->wanted) replace(row);
+    for (auto* model : {&d->queue, &d->files}) {
+        for (int i = 0; i < model->rowCount(); ++i) {
+            auto old = model->at(i);
+            auto next = old;
+            replace(next);
+            if (next != old) model->relabel(old, next);
+        }
+    }
+    if (d->active && replacements.contains(d->active->id)) {
+        d->thumbnail->cancelled = true;
+        d->want(replacements.value(d->active->id));
+    }
+    if (inFolder) {
+        d->filterDelay.stop();
+        d->rebuild();
+    }
+    d->queueEdited();
+}
+
 void Library::setQuery(const QString& text) {
     if (text == d->query) return;
     d->query = text;
@@ -721,6 +891,8 @@ void Library::cancel() {
     if (!d->scanning) return;
     d->scan->cancelled = true;
     d->scanning = false;
+    d->scanAliases.clear();
+    d->scanSeen.clear();
     d->rebuild();
     emit changed();
 }

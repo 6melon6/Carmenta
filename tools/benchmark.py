@@ -8,7 +8,13 @@ def run(args):
     env=os.environ.copy()
     env.update(CARMENTA_PROBE=args.mode,CARMENTA_FIXTURE=args.fixture.resolve().as_posix(),CARMENTA_SECONDS=str(args.seconds))
     start=time.perf_counter()
-    p=subprocess.Popen([str(args.exe.resolve())],env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+    command=[str(args.exe.resolve())]
+    if args.mode=='rename':
+        # A default Windows temp directory usually sits below hidden AppData,
+        # which the application's video browser intentionally rejects.
+        command.append('--test-rename')
+        env.update(TMP=str(args.out.parent.resolve()),TEMP=str(args.out.parent.resolve()))
+    p=subprocess.Popen(command,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
     events=[];samples=[];durations=[];last=-1
     def read_pipe():
         for line in p.stdout:
@@ -61,7 +67,7 @@ def run(args):
         later_swaps_ms=stats(durations[1:]),frames=select('frames'),cpu_average_after_3s_pct=cpu,
         working_set_MiB=memory(0,1e9),minutes_MiB=[memory(i,i+60) for i in range(0,int(samples[-1][0])+1,60)] if samples else [],
         ended=bool(select('done')))
-    if args.mode in ('ai','aiMotion'):
+    if args.mode in ('ai','aiMotion','aiArt'):
         def values(key):
             return [float(e[2]) for e in select(key)]
         summary['ai_gpu_ms']=stats(values('ai-ms'))
@@ -80,15 +86,30 @@ def run(args):
             and (expected is None or all(values(key)==[expected] for key in checkpoints))
             and (args.mode!='aiMotion' or (values('position') or [0])[-1]>16)
             and (expected!=1 or bool(summary['ai_gpu_ms'])))
+    if args.mode=='rename':
+        summary['rename_ok']=(all([float(e[2]) for e in select(k)]==[1] for k in (
+            'doubleEdit','typingSafe','cancelled','conflict','invalid','renamePlaying',
+            'renamePaused','nextAfterRename','reopen')) and summary['commands']==3 and
+            summary['textures']==3 and not summary['decode_errors'])
+    if args.mode=='models':
+        def only(key):
+            events=select(key)
+            return float(events[0][2]) if len(events)==1 else None
+        summary['ai_checks_ok']=(
+            summary['commands']==summary['textures']==1 and not summary['decode_errors']
+            and all(only(key)==1 for key in ('modelDefault','modelMenu','artSelected','liveSelected',
+                                             'modelOff','compactMenu','compactSelected','modelStill'))
+            and only('modelPaused')==3
+            and all(only(key)==(args.expect_ai or 1) for key in ('artStatus','liveStatus','compactStatus')))
     data=dict(summary=summary,events=events,samples_s_MiB_cpuSeconds=samples)
     args.out.write_text(json.dumps(data,ensure_ascii=False,indent=1),encoding='utf-8')
     print(json.dumps(summary,ensure_ascii=False))
-    return int(bool(p.returncode or not summary['ended'] or summary['qml_warnings'] or not summary.get('ai_checks_ok',True)))
+    return int(bool(p.returncode or not summary['ended'] or summary['qml_warnings'] or not summary.get('ai_checks_ok',True) or not summary.get('rename_ok',True)))
 
 if __name__=='__main__':
     a=argparse.ArgumentParser(description=__doc__)
     a.add_argument('--exe',required=True,type=Path);a.add_argument('--fixture',required=True,type=Path)
-    a.add_argument('--mode',default='smoke',choices=['idle','browser','smoke','visible','early','nested','stress','burst','software','matrix','profile','demo','small','eof','noaudio','hdr','keys','privacy','seektest','drives','locked','longpath','background','grid','scrub','large','showcase','gridSmall','marathon','fullscreen','quality','screen','ai','aiMotion'])
+    a.add_argument('--mode',default='smoke',choices=['idle','browser','smoke','visible','early','nested','stress','burst','software','matrix','profile','demo','small','eof','noaudio','hdr','keys','privacy','seektest','drives','locked','longpath','background','grid','scrub','large','showcase','gridSmall','marathon','fullscreen','quality','screen','ai','aiMotion','models','aiArt','rename'])
     a.add_argument('--seconds',type=int,default=30);a.add_argument('--verbose',action='store_true')
     a.add_argument('--expect-ai',type=int,choices=(1,2,3,4),help='Expected status in ai/aiMotion at every checkpoint')
     a.add_argument('--out',required=True,type=Path)
